@@ -2,6 +2,31 @@
 
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 1.0.1 (2026-12-09)
+
+> **本版没有改任何运行时逻辑**，只把发布方式从「CI 暂存 + 人工 2FA 批准」改成
+> 「CI 通过 OIDC Trusted Publisher 直接 `npm publish`」。升版本号不是为了带功能，
+> 而是因为 1.0.0 已在 registry 上占位 —— 要实测新的发布链路，必须有一个未发布过的
+> 版本。
+
+### 变更：发布链路改为直接发布
+
+- **`.github/workflows/release.yml`**：`npm stage publish` → `npm publish`，job 名
+  同步改为 `publish`。npm 端的 Trusted Publisher 勾选了 `npm publish` 权限；
+  OIDC 发布不受「发布需要 2FA」约束，因此推 `v*` tag 后流水线跑完即上线，
+  不再需要维护者到 npm 网站点 Approve。
+- **为什么不用暂存发布**：维护者的 2FA 设备不随身携带，暂存后的人工批准会让发版
+  时效不可控；而 Trusted Publisher 的 OIDC 短期凭证本身就是更强的一次性授权。
+- **前置仍只在 npm 网站上配一次**：包设置 → Trusted Publisher → GitHub Actions，
+  workflow 写 `release.yml`，Permissions 含 `npm publish`（`npm stage publish`
+  默认放行）。Environment 留空、Publishing access 保持默认即可。
+
+### 验证
+
+- `pnpm run check` 全绿（typecheck + test + build）。
+- 本版发布即是对 OIDC 直发链路的实测：推 `v1.0.1` tag → Release 流水线直接
+  `npm publish` → `npm view … version` 应显示 `1.0.1`。
+
 ## 1.0.0 (2026-12-09)
 
 > **本分支是 `dingminhua/dsh-connect-qoder` 的社区续维护分支。** 上游已宣布停止维护；
