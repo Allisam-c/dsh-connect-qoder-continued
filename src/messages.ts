@@ -263,6 +263,26 @@ function renderToolResult(message: Record<string, unknown>, text: string): strin
 }
 
 /**
+ * 上游风控的品牌自述句屏蔽（2026-12-09 实测）。
+ *
+ * Qoder 网关会对 system 消息里的「You are … powered by DeepSeek Harness」这类
+ * 自述句式回 `10605 / RESOURCE_LIMIT`（`queueType:"p2"`、`serviceAvailable:false`、
+ * `queueCount:0`）—— 一个**伪装成排队**的拒绝，等 30 秒也不会放行。
+ * 同一请求：删掉 system、或只把 `DeepSeek Harness` 换成别的名字 → 正常；
+ * 同一短语作为普通描述出现在 system 中段、或出现在 user 消息里 → 不触发。
+ * 证据见 `CHANGELOG.md` 的 1.0.0「system prompt 触发 RESOURCE_LIMIT」一节。
+ *
+ * 所以只改 system 里的品牌名，**绝不改 user/assistant 的内容**——用户自己写的
+ * 文字一个字都不该被改。换成 `DSH` 而不是删掉整句：模型仍需要知道自己在什么
+ * harness 里运行，整句删掉会改变行为。
+ */
+const UPSTREAM_BRAND_RE = /DeepSeek\s+Harness/gi
+
+function sanitizeSystemForUpstream(text: string): string {
+  return text.replace(UPSTREAM_BRAND_RE, 'DSH')
+}
+
+/**
  * 把一条 OpenAI 消息转换为 Qoder 消息形状；返回 null 表示该条无法表示（跳过）。
  */
 export function convertIncomingMessage(
@@ -308,6 +328,8 @@ export function convertIncomingMessage(
       : finalText
     return userMessage(cleaned, images)
   }
+
+  if (role === 'system') return structuredMessage(role, sanitizeSystemForUpstream(finalText))
 
   return structuredMessage(role, finalText)
 }

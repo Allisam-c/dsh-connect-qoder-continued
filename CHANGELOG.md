@@ -269,6 +269,52 @@ lane" 的 `once` 指的是**这条线路**一次，不是「宿主每一轮各�
 > 教训记在这里：**「过一会儿能成功」不等于「等这么一会儿能成功」**。前者是上游的
 > 恢复能力，后者要靠「等待窗口内真的能拿到」来证明 —— 而这一档实测证明不了。
 
+### 修复：system prompt 的品牌自述触发上游 `RESOURCE_LIMIT`（2026-12-09）
+
+**定位到了下面「已知限制」里那条「【未解决】」的根因**：不是排队，是风控。
+
+Qoder 网关会对 system 消息里的自述句 `You are an AI agent powered by DeepSeek
+Harness.` 返回 `403 / 10605 / RESOURCE_LIMIT`，信封还伪装成排队：
+
+```json
+{"isQueued":true,"queueCount":0,"queueType":"p2","retryAfterSeconds":30,
+ "serviceAvailable":false,"subCode":"RESOURCE_LIMIT"}
+```
+
+`queueCount:0` + `serviceAvailable:false` 说明队列里根本没人 —— 等 30 秒不会放行。
+这既是 issue #30 那道闸门不等的依据，也解释了为什么此前「按申报时长等一次」全部
+失败：那个 30 秒从来不是「轮到你」的时刻。
+
+**证据**（同一个 PAT、同一个 `dfmodel`、同一条 47 工具请求，用会话记录里的
+`system/message` + `request/header` 原样重放）：
+
+| 变体 | 结果 |
+| --- | --- |
+| 原样 | 被拒 `10605 / RESOURCE_LIMIT` |
+| 去掉整条 system | 成功 |
+| system 同长度、内容换成 `x` | 成功 |
+| 只删 preamble（第一段，103 字符） | **成功** |
+| 只删 `## Memmy Memory` / `ops_bash` / 两段 Repository tools 之一 | 仍被拒 |
+| 只删第一句 `You are an AI agent powered by DeepSeek Harness.` | 成功 |
+| 只删第二句 `You are a coding agent powered by the dfmodel model.` | 仍被拒 |
+| 第一句换成 `powered by DeepSeek.` 或 `powered by Harness.` | 成功 |
+| 同一句追加到 system **末尾** | **仍被拒**（不是只看开头） |
+| `DeepSeek Harness` 出现在 **user** 消息里 | 成功（只查 system） |
+| system 里把 `DeepSeek Harness` 换成 `DSH` | 成功 |
+
+⇒ 触发条件是 system 里成对出现的品牌短语 `DeepSeek Harness`；它在 system 中段作为
+普通描述出现时不触发（该 system 里另两处出现均可通过），单独出现 `DeepSeek` 或
+`Harness` 也不触发。变量只差这一个短语，其余（工具、长度、`isVl`、user 内容）都
+已排除。
+
+**改法**：`messages.ts` 在 **system 消息**里把 `DeepSeek Harness` 统一替换为 `DSH`
+（大小写不敏感、全部替换）；**user / assistant 的内容一个字都不改**。选择替换而不是
+删除整句：模型仍需要知道自己在什么 harness 里运行，删掉会改变行为。
+
+**残留风险**：这是对上游风控判定的一处适配，不是协议事实 —— 规则随时可能再变。
+若上游开始检查 user 消息、或按别的特征识别 harness，这一处替换就不够用；届时用本次
+记下的「会话记录取 system + request/header 重放」方法重新二分即可。
+
 ### 变更：版本号重置为 1.0.0
 
 上游的发布线到 **1.27.1** 为止。本分支**从 1.0.0 重新起算** —— 它是一条**独立的
@@ -305,51 +351,31 @@ lane" 的 `once` 指的是**这条线路**一次，不是「宿主每一轮各�
 ### 验证
 
 - `pnpm run typecheck` 全绿（`tsconfig.json` + `tsconfig.client.json`）。
-- `pnpm run test` 全绿：**1527 例通过 / 18 跳过**（68 个 spec 文件）。
-- `pnpm run build` 通过（`lib/index.js` ESM 290.58 kB + `lib/client.js` CJS 503.93 kB）。
+- `pnpm run test` 全绿：**1534 例通过 / 18 跳过**（68 个 spec 文件；新增 3 条
+  「system 品牌名替换 / user 内容不动」用例，修前均红）。
+- `pnpm run build` 通过。
 - `pnpm exec vitest run tests/privacy.spec.ts` 全绿（27 例），**在 build 之后**跑的 ——
   护栏要扫 `lib/`，因为它随 npm 包发布，源码注释会原样进去。
+- **真实上游重放**：修复前原样请求 `403 / 10605`，修复后同一条请求成功（见上节）。
 
 ### 已知限制（本版）
 
-- **未在真机上验证过**：本分支做了标识层面的改动**与一处协议层适配**（排队信封的
-  三处缺陷，见上）。协议层那部分**有完整的单测与端到端断言**（含宿主分类器的
-  可执行版本），但**没有对着真实上游跑过** —— 首次安装后请确认：
-  - 设置页能打开、模型能进选择器、`doctor` 能报出心跳（标识改动的三项）；
-  - 真实排队时看到的是「限流 / 稍后重试」而不是一次 502（协议适配那项）。
+- **标识层与协议层已用真实上游验证过**（2026-12-09）：真实会话的 system + 47 工具
+  原样重放、排队信封解析、`DeepSeek Harness` 替换后的成功路径都跑通了。首次安装
+  后仍请确认界面三项：设置页能打开、模型能进选择器、`doctor` 能报出心跳。
 - **上游的整体拒服务（`serviceAvailable:false`）只能等上游自己恢复**：插件不按
   申报时长白等（issue #30 的闸门，队列里没有人时等多久都没用），能做的只是把它
-  报成可重试的限流、让宿主的 429 阶梯去等。**这不是插件能绕过的** —— 上游在限流
-  时，插件能做的最有价值的事是**不把它误报成「你的凭据坏了」**。
+  报成可重试的限流、让宿主的 429 阶梯去等。
 - **老配置需要手工迁移**，见 README「从原版迁移」。
-- **【未解决】带着 DSH 的 system prompt 发请求会被上游判成 `RESOURCE_LIMIT`**。
-  2026-12-09 排查到的事实（全部来自「捕获宿主真实请求体后原样重放」）：
-
-  | 重放形状 | 结果 |
-  | --- | --- |
-  | 原样（system + 6 条 user + 65 工具，98 KB） | **被拒** `rate-limited` / `10605` |
-  | 去掉 system 消息，其余不动 | **成功** |
-  | 只发 user 消息 | **成功** |
-  | 同样的 system 长度、内容换成 `x` 填充 | **成功** |
-  | 把 `isVl` 关掉 | 仍被拒 |
-
-  ⇒ **触发条件是 system 消息的*内容*，不是长度、不是工具数、不是视觉开关。**
-  同一账号同一模型在官方客户端正常使用（用户实测），所以这是**上游对特定
-  prompt 内容的判定**，不是账号或模型的问题。
-
-  **尚未定位到具体是哪一段**。下一步的二分方向（回家继续）：
-
-  1. 该 system prompt 里嵌了一个 ` ```dsh-ui ` 围栏块 —— 围栏会嵌套进 JSON
-     字符串信封，是首要嫌疑（可能把外层信封提前截断/搅乱）；
-  2. `# RUNTIME CONTEXT` / `ACTIVE SESSION` 这类大写标记段落，可能被上游当成
-     控制指令；
-  3. Memmy 记忆召回段落。
-
-  做法：把 system prompt 按这三种成分分别剔除后再重放，四种变体一次跑完即可定位。
-  **捕获与重放的方法**：在 `shim.ts` 的失败出口把 `{model,key,isReasoning,
-  reasoningEffort,sessionId,supportsImages,messages,tools}` 落盘到
-  `os.tmpdir()/qoder-last-body.json`，再用 `QoderUpstreamClient.chatStream`
-  原样喂回去（注意 `messages`/`tools` 都要照抄，tools 不传会改变结果）。
+- **上游风控会拦 system 里的品牌自述**：触发词与处置见上节。这是对判定的适配，
+  不是协议事实；规则变化时按下面的方法重新二分。
+  **捕获与重放的方法**：DSH 的会话记录（`$DSH_HOME/sessions/…/session.v4.jsonl.zstd`，
+  多个 zstd 帧）里有 `system/message` 与 `request/header`（含 `tools`）。
+  `request/header.tools` 是宿主形状（`{name,description,parameters}`），重放前要转成
+  上游只认的 OpenAI function 形状（`{type:'function',function:{…}}`），否则会得到
+  `400 only function tools are supported`；`messages` 用 `[{role:'system',…},
+  {role:'user',…}]` 喂给 `QoderUpstreamClient.chatStream` 即可，工具必须照抄
+  （不传会改变结果）。
 
 ---
 

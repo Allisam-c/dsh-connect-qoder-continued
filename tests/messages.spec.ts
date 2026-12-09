@@ -73,6 +73,35 @@ describe('parseToolCallsText', () => {
   })
 })
 
+describe('upstream brand guard', () => {
+  it('rewrites the DeepSeek Harness self-identification in system messages', () => {
+    const out = convertIncomingMessage(
+      { role: 'system', content: 'You are an AI agent powered by DeepSeek Harness.' },
+      false,
+      false,
+    )
+    expect(out?.content).toBe('You are an AI agent powered by DSH.')
+  })
+
+  it('rewrites every occurrence in system messages', () => {
+    const out = convertIncomingMessage(
+      { role: 'system', content: 'a DeepSeek Harness b deepseek harness c' },
+      false,
+      false,
+    )
+    expect(out?.content).toBe('a DSH b DSH c')
+  })
+
+  it('does not touch user-authored text', () => {
+    const out = convertIncomingMessage(
+      { role: 'user', content: 'DeepSeek Harness 是什么？' },
+      false,
+      false,
+    )
+    expect(out?.contents?.[0]?.text).toBe('DeepSeek Harness 是什么？')
+  })
+})
+
 describe('buildQoderMessages', () => {
   it('rebuilds a full conversation preserving order', () => {
     const incoming = [
