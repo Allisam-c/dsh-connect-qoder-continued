@@ -272,6 +272,28 @@ The same `isQueued: true` has two shapes, and the plugin words them and accounts
 
 The difference matters: for the first, "wait a bit" or "use another account" works; for the second, switching accounts — and switching PAT — does **not**. Measured: 14 models unavailable at once. Both shapes used to be reported as "queued", so users went off to re-provision their credentials for no reason.
 
+#### A queued failure is now reported as rate limiting, not as a failure (2026-12)
+
+Upstream changed the shape of its queue envelope in 2026-12, and the plugin follows it in
+three places (see the 1.0.0 entry in [CHANGELOG.md](CHANGELOG.md)): the envelope is now
+unwrapped even when it carries a non-JSON prefix, the business code `10605` is inferred
+from the queue facts when upstream no longer sends one, and —
+
+**a queued failure is now reported as "rate limited / try again shortly", instead of a
+one-off 502.**
+
+That is not a wording preference — it is the difference between working and not. The
+host classifies pi-ai failures from the message text alone, and a 502 falls through to
+the catch-all `PI_AI_ERROR`, which is **not in the host's in-place retry set**. Upstream
+had plainly said "come back in 30 seconds", yet the user got a terminal failure.
+Reporting it as 429 / rate limiting lets the host retry on its own ladder.
+
+> **Still two distinct cases**: when upstream is **refusing service overall**
+> (`serviceAvailable:false`, nobody in the queue), the plugin does **not** sit out the
+> stated duration — those 30 seconds are not the moment your turn comes. All that is
+> left is to wait for upstream to recover, and the most valuable thing the plugin can do
+> is **not misreport it as "your credential is broken"**.
+
 ### Ranking rules (who serves when the pool is on)
 
 1. **Usable first** — accounts measured unusable (rate-limit cooldown, rejected credential) go to the back and do not participate;

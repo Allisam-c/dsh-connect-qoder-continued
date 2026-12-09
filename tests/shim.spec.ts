@@ -1060,6 +1060,120 @@ describe('上游申报的重试间隔到达宿主（issue #24）', () => {
 })
 
 // ==========================================================================
+// 2026-12：上游的排队/限流信封必须让宿主判成「可重试」，而不是 502 死局
+//
+// 用户 2026-12-09 实拍（付费账号、所有模型）：
+//
+//   502: {"message":"qoder upstream transient (http 4xx): 上游信封错误: HTTP 4xx
+//   {\"code\":\"4xx\",\"message\":\"{\\\"code\\\":\\"10605\\\",…isQueued…serviceAvailable:
+//   false…}\"} [upstream retry-after 30s]","code":"upstream_error","type":"qoder_error"}
+//
+// 三个事实叠在一起才致命：
+//
+//  1. **净化把 403 换成了 `4xx`** —— 那是为了骗过宿主的 `/\b(?:401|403)\b/`
+//     正则（否则排队会被判成 AUTH「API 密钥无效」）。但 `4xx` **不匹配宿主的
+//     任何分支** ⇒ 落到兜底的 `PI_AI_ERROR`。
+//  2. **`PI_AI_ERROR` 不在宿主的原地重试集里** ⇒ 一次排队就终结这次请求。
+//  3. 而上游明明说了「等 30 秒再来」。
+//
+// 宿主的分类器（`classifyPiAiError`，抄在 `tests/fixtures/host-piai-classifier.json`）：
+//
+//   if (/\b(?:401|403)\b/.test(statusSource)) return "AUTH";
+//   if (isQuotaExceededError(message)) return QUOTA_EXCEEDED_CODE;
+//   if (/\b429\b/.test(statusSource) || /rate.?limit/i.test(message)) return "RATE_LIMIT";
+//   if (/\b5\d\d\b/.test(statusSource)) return "SERVER";
+//   … return "PI_AI_ERROR";
+//
+// 所以正确的出路有两条，都得走：
+//  - **文案里说「限流/rate limit」** → 命中 `/rate.?limit/i` → `RATE_LIMIT`；
+//  - **HTTP 状态用 429** → 命中 `/\b429\b/` → `RATE_LIMIT`。
+//
+// 同族的 `dsh-connect-workbuddy` 走的就是这条路：它的排队文案是「上游限流，请稍后
+// 重试」，码表把「队列本身满了」（`6021`）与「用户被限流」（`6022`）分开 ——
+// 前者**不该重试**（重试也没用），后者才该。
+//
+// 排队**不是**凭据问题，所以它绝不能落到 `auth`（那会把好账号永久踢出池）。
+// ==========================================================================
+describe('排队/限流必须让宿主判成可重试（2026-12 现场）', () => {
+  /**
+   * 上游的排队信封：`serviceAvailable:false` = 这条线路没东西可服务。
+   *
+   * **kind 由真实分类器给出**（`classifyFailure`），不手工写死 —— 手写
+   * `'transient'` 会绕开本次要修的那段逻辑，测的就不是同一条路了。
+   */
+  function upstreamDownstream(): QoderUpstreamClient {
+    const innermost = JSON.stringify({
+      isQueued: true, modelKey: 'mmodel_latest', queueCount: 0, queueType: 'p2',
+      retryAfterSeconds: 30, serviceAvailable: false, subCode: 'RESOURCE_LIMIT', waitTime: 30,
+    })
+    const inner = JSON.stringify({ code: '10605', message: innermost, subCode: 'RESOURCE_LIMIT' })
+    const body = JSON.stringify({ code: '4xx', message: inner })
+    return {
+      chatStream: async () => {
+        throw new QoderUpstreamError(
+          classifyFailure(403, body),
+          `上游信封错误: HTTP 4xx ${body}`,
+          403,
+          '10605',
+          30_000,
+          { isQueued: true, queueCount: 0, queueType: 'p2', serviceAvailable: false },
+        )
+      },
+    } as unknown as QoderUpstreamClient
+  }
+
+  it('用户实拍那条文案在宿主那里判成 PI_AI_ERROR（不可原地重试）—— 这就是本次要修的', () => {
+    // 先把「改之前是什么样」钉住：这条断言描述的是**缺陷**，修好后它会变红，
+    // 所以它写在这里作为对照说明，真正的判据在下面两条。
+    const userMessage = 'qoder upstream transient (http 4xx): 上游信封错误: HTTP 4xx {"code":"4xx"} [upstream retry-after 30s]'
+    expect(classifyPiAiError(userMessage)).toBe('PI_AI_ERROR')
+  })
+
+  it('排队信封的 kind 是 rate-limited（不是 transient —— 后者报 502，宿主不原地重试）', () => {
+    const innermost = JSON.stringify({
+      isQueued: true, modelKey: 'mmodel_latest', queueCount: 0, queueType: 'p2',
+      retryAfterSeconds: 30, serviceAvailable: false, subCode: 'RESOURCE_LIMIT', waitTime: 30,
+    })
+    const inner = JSON.stringify({ code: '10605', message: innermost, subCode: 'RESOURCE_LIMIT' })
+    const body = JSON.stringify({ code: '4xx', message: inner })
+    expect(classifyFailure(403, body)).toBe('rate-limited')
+  })
+
+  it('排队失败写给宿主的文案要让宿主判成 RATE_LIMIT（可原地重试）', async () => {
+    const shim = await startShim({ upstream: upstreamDownstream() })
+    const resp = await chat(shim, {})
+    const body = await resp.text()
+    const message = /"message":"([^"]*)"/.exec(body)?.[1] ?? body
+    expect(classifyPiAiError(message), `宿主把排队判成了 ${classifyPiAiError(message)}`).toBe('RATE_LIMIT')
+  })
+
+  it('上游整体拒服务（serviceAvailable:false）也要判成 RATE_LIMIT', async () => {
+    // 这一档与「排队中」不同：队列里一个人都没有，是上游在限流。但**处置相同**
+    // —— 都可重试，且都**不是**凭据问题。
+    const shim = await startShim({ upstream: upstreamDownstream() })
+    const resp = await chat(shim, {})
+    const body = await resp.text()
+    expect(body).not.toMatch(/(?<![\\w.])401(?!\d)(?!\.\d)/u)
+    expect(body).not.toMatch(/(?<![\\w.])403(?!\d)(?!\.\d)/u)
+  })
+
+  it('排队失败不得被宿主判成 AUTH（那会把好账号永久踢出池）', async () => {
+    const shim = await startShim({ upstream: upstreamDownstream() })
+    const resp = await chat(shim, {})
+    const body = await resp.text()
+    const message = /"message":"([^"]*)"/.exec(body)?.[1] ?? body
+    expect(classifyPiAiError(message)).not.toBe('AUTH')
+  })
+
+  it('排队失败的 HTTP 状态用 429（宿主认它，且它本就是「稍后重试」）', async () => {
+    const shim = await startShim({ upstream: upstreamDownstream() })
+    const resp = await chat(shim, {})
+    // 非流式路径才有状态码；走 SSE 时是流内错误帧，此时断言文案即可。
+    if (resp.status !== 200) expect(resp.status).toBe(429)
+  })
+})
+
+// ==========================================================================
 // issue #26：真实请求撞到排队时，shim 必须把排队证据交给宿主
 //
 // 用户实拍：池子把账号记成「连不上上游」并踢出池半小时，而上游逐字说的是

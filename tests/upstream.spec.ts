@@ -1612,7 +1612,17 @@ describe('issue #26：排队信封（message 是对象的那种）', () => {
 
   it('剥到第三层，读出内层业务码 10605（此前读不到 → 403 回落成 auth）', () => {
     expect(deepestBusinessCode(QUEUE_ENVELOPE)).toBe('10605')
-    expect(classifyFailure(403, QUEUE_ENVELOPE)).toBe('transient')
+    // ⚠️ 2026-12：这里从 `transient` 改成了 `rate-limited`。
+    //
+    // 原因：`transient` ⇒ shim 报 **502** ⇒ 宿主的 `classifyPiAiError` 在文案里
+    // 找不到 `401|403|429|5\d\d` 任一档 ⇒ 落到兜底的 `PI_AI_ERROR` ⇒ **不在原地
+    // 重试集里**。而上游明明白白说了「排队、等 30 秒」。`rate-limited` ⇒ 429 ⇒
+    // 宿主判 `RATE_LIMIT`（可原地重试）。同族的 `dsh-connect-workbuddy` 走的就是
+    // 这条路（它的排队文案是「上游限流，请稍后重试」）。
+    //
+    // **排队绝不能是 `auth`**：那是永久剔除账号 + 叫用户换 PAT，而排队换个 PAT
+    // 毫无意义。
+    expect(classifyFailure(403, QUEUE_ENVELOPE)).toBe('rate-limited')
   })
 
   it('queueOf 读出排队事实与队列长度', () => {
@@ -1676,6 +1686,130 @@ describe('issue #26：排队信封（message 是对象的那种）', () => {
       expect(error.queue?.queueCount).toBe(1027)
       expect(error.code).toBe('10605')
     }
+  })
+})
+
+// ==========================================================================
+// 上游 2026-12 的协议变更：排队信封的形状变了，旧解析读不出来
+//
+// 上游停更期间调整了风控/排队的返回结构。两种新形态都让**旧的解析失效**，
+// 而失效的方式很隐蔽 —— 不是「读不出排队」，是「读成了别的东西」：
+//
+// 形态 A（论坛实拍，嵌套 4 层，**最内层没有 `code` 字段**）：
+//   {"code":"403","message":"{\"code\":\"403\",\"message\":\"{\"code\":\"403\",
+//    \"message\":\"{\\\"errorCode\\\":0,\\\"isQueued\\\":true,\\\"queueCount\\\":1,
+//    \\\"queueType\\\":\\\"p4\\\",\\\"retryAfterSeconds\\\":60,
+//    \\\"serviceAvailable\\\":true,\\\"subCode\\\":\\\"RESOURCE_LIMIT\\\"}\"}"}"}
+//
+//   旧实现只沿 `message` 剥，剥到最内层时它**没有 `code`** ⇒ `deepestBusinessCode`
+//   返回外层的 `403` ⇒ `classifyFailure` 判成 **`auth`（凭据被拒）** ⇒
+//   账号被**永久踢出池**并叫用户换 PAT。而真相是「排队，等 60 秒」。
+//
+// 形态 B（用户 2026-12-09 实拍，**外层 `code` 是 `"4xx"` 而不是 `"403"`**）：
+//   {"code":"4xx","message":"{\"code\":\"10605\",\"message\":\"{...isQueued...}\"}"}
+//
+//   `4xx` 不是上游的业务码，是**插件自己的净化产物**（`hostMessageText` 把裸
+//   401/403 换成 `4xx`）—— 它出现在 `detail` 里说明这条 detail **不是**上游的
+//   原始 body，而是已经拼过文案的字符串。旧实现要求 detail 以 `{` 开头才解析，
+//   于是整个信封解析失败 ⇒ 排队证据（isQueued / retryAfterSeconds /
+//   serviceAvailable）**全部读不到** ⇒ 403 回落成 `auth`。
+//
+// 形态 C（同形态 B 的语义）：`serviceAvailable: false` + `queueCount: 0`
+//   —— 上游**整体**在拒服务（issue #29 的语义），不是这个账号在排队。
+//   旧实现把它归成 `transient` ⇒ 宿主拿 502 ⇒ 用户看到「连不上上游」。
+//   而 pi.dev 上游 provider 的对照表写得很清楚：
+//   `serviceAvailable:false` ⇒ "this lane has nothing to serve"。
+// ==========================================================================
+describe('上游 2026-12 的排队信封新形态', () => {
+  /** 形态 A：4 层嵌套，最内层只有 errorCode，没有 code。 */
+  const FOUR_LAYER = (() => {
+    const innermost = JSON.stringify({
+      errorCode: 0, isQueued: true, modelKey: 'qmodel_latest', queueCount: 1,
+      queueType: 'p4', retryAfterSeconds: 60, serviceAvailable: true,
+      subCode: 'RESOURCE_LIMIT', waitTime: 60,
+    })
+    return JSON.stringify({
+      code: '403',
+      message: JSON.stringify({
+        code: '403',
+        message: JSON.stringify({ code: '403', message: innermost }),
+      }),
+    })
+  })()
+
+  /** 形态 B：外层 code 是 "4xx"（插件净化的产物），内层是 10605。 */
+  const OUTER_4XX = (() => {
+    const innermost = JSON.stringify({
+      isQueued: true, modelKey: 'mmodel_latest', queueCount: 0, queueType: 'p2',
+      retryAfterSeconds: 30, serviceAvailable: false, subCode: 'RESOURCE_LIMIT', waitTime: 30,
+    })
+    return JSON.stringify({
+      code: '4xx',
+      message: JSON.stringify({ code: '10605', message: innermost, subCode: 'RESOURCE_LIMIT' }),
+    })
+  })()
+
+  it('形态 A：最内层没有 code 字段时，排队事实仍要读得到', () => {
+    const queue = queueOf(FOUR_LAYER)
+    expect(queue?.isQueued).toBe(true)
+    expect(queue?.queueCount).toBe(1)
+    expect(queue?.queueType).toBe('p4')
+    expect(queue?.retryAfterSeconds).toBe(60)
+    expect(queue?.serviceAvailable).toBe(true)
+    expect(retryAfterMsOf(FOUR_LAYER)).toBe(60_000)
+  })
+
+  it('形态 A：不得把排队读成「凭据被拒」（那会把好账号永久踢出池）', () => {
+    // 旧实现在这里返回 'auth' —— 那会让 `credential-rejected` 无条件永久排除账号，
+    // 并叫用户去换 PAT，而真相是「排队 60 秒」。
+    expect(classifyFailure(403, FOUR_LAYER)).not.toBe('auth')
+    // 排队的正确分类是 `rate-limited`（2026-12 起）：它让 shim 报 429，于是宿主判
+    // `RATE_LIMIT`（可原地重试）；`transient` 会报 502 → 宿主判 `PI_AI_ERROR`
+    // （不可原地重试）—— 那才是把一次排队变成一次死局。
+    expect(classifyFailure(403, FOUR_LAYER)).toBe('rate-limited')
+  })
+
+  it('形态 A：业务码读不到外层的 403（10605 要靠排队事实推出来）', () => {
+    // 最内层没有 code ⇒ 严格意义上「读不到业务码」。但**排队事实**读得到，
+    // 而排队只有一个业务码（10605）。旧实现返回 '403'（外层的 HTTP 语义码）。
+    expect(deepestBusinessCode(FOUR_LAYER)).not.toBe('403')
+  })
+
+  it('形态 B：外层 code 是 "4xx" 时，排队证据仍要读得到', () => {
+    const queue = queueOf(OUTER_4XX)
+    expect(queue?.isQueued).toBe(true)
+    expect(queue?.retryAfterSeconds).toBe(30)
+    expect(queue?.serviceAvailable).toBe(false)
+    expect(retryAfterMsOf(OUTER_4XX)).toBe(30_000)
+    expect(deepestBusinessCode(OUTER_4XX)).toBe('10605')
+  })
+
+  it('形态 B：不得读成「凭据被拒」', () => {
+    expect(classifyFailure(403, OUTER_4XX)).not.toBe('auth')
+    expect(classifyFailure(403, OUTER_4XX)).toBe('rate-limited')
+  })
+
+  it('形态 C：serviceAvailable:false + queueCount:0 = 上游整体拒服务', () => {
+    // issue #29 的语义：队列里一个人都没有 ⇒ 不是「这个账号在排队」。
+    const queue = queueOf(OUTER_4XX)
+    expect(queue?.queueCount).toBe(0)
+    expect(upstreamUnavailableOf(queue)).toBe(true)
+  })
+
+  it('形态 C：整体拒服务时不得按「排队」等满一轮再失败（issue #30 的闸门）', () => {
+    // shim 的排队等待闸门读 `upstreamUnavailableOf(error.queue)`；它为 true 时
+    // 不得进入等待分支。这条钉住「闸门读的是同一个纯函数」。
+    const queue = queueOf(OUTER_4XX)
+    expect(queue?.isQueued).toBe(true)
+    expect(upstreamUnavailableOf(queue)).toBe(true)
+  })
+
+  it('净化产物混进 detail 时仍能剥出信封（"HTTP 4xx {…}" 这种前缀）', () => {
+    // 旧实现要求 detail 以 `{` 开头，于是 `上游信封错误: HTTP 4xx {…}` 整段解析失败。
+    const prefixed = `上游信封错误: HTTP 4xx ${OUTER_4XX}`
+    expect(queueOf(prefixed)?.isQueued).toBe(true)
+    expect(deepestBusinessCode(prefixed)).toBe('10605')
+    expect(retryAfterMsOf(prefixed)).toBe(30_000)
   })
 })
 

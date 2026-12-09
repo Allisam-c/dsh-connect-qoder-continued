@@ -1205,6 +1205,28 @@ describe('liveRequestProbe：一次真实失败要落盘的那条测量', () => 
     expect(probe?.outcome).toBe('queued')
   })
 
+  // ⚠️ 2026-12：排队信封的 kind 从 `transient` 改成了 `rate-limited`（为了让宿主
+  // 判 RATE_LIMIT 而不是终结性的 502/PI_AI_ERROR）。**池的判定不能跟着变** ——
+  // `outcomeOfFailure` 里「排队优先于 kind」那条纪律就是为了这一刻。
+  it('排队信封的 kind 改成 rate-limited 后，池的判定不变（issue #29 的两档）', () => {
+    // 上游整体拒服务（queueCount 0 + serviceAvailable false）⇒ unavailable。
+    const down = Qoder.liveRequestProbe('rate-limited', '10605', undefined, {
+      retryAfterMs: 30_000,
+      queue: { isQueued: true, queueCount: 0, queueType: 'p3', serviceAvailable: false },
+    })
+    expect(down?.outcome).toBe('unavailable')
+    // 服务是好的那种排队 ⇒ queued（等等就好）。
+    const waiting = Qoder.liveRequestProbe('rate-limited', '10605', undefined, {
+      retryAfterMs: 30_000,
+      queue: { isQueued: true, queueCount: 1027, queueType: 'p3', serviceAvailable: true },
+    })
+    expect(waiting?.outcome).toBe('queued')
+    // **绝不能**因为 kind 变了就落进 `rate-limited` 那一档 —— 那会把「排队」说成
+    // 「这个账号被限流」，而它其实是上游的队列。
+    expect(down?.outcome).not.toBe('rate-limited')
+    expect(waiting?.outcome).not.toBe('rate-limited')
+  })
+
   // issue #44：`10605` 官方定义就是「模型请求排队」（docs.qoder.com/sdk/errors）。
   // 现场报文被 UI 截断、queueOf 没能从报文里读出 isQueued（例如内层的
   // RESOURCE_LIMIT 等待形态），于是掉进 transient → unavailable →「连不上上游

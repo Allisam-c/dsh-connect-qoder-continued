@@ -82,6 +82,100 @@
 
 换句话说：**账号池里加过的 PAT 不用重填**，只有设置页那一层要重做一次。
 
+### 修复：上游 2026-12 的排队信封变了，插件读不出「排队」
+
+**这一条是本分支存在的第二个理由**（第一个是「停更」）：上游在停更期间调整了
+排队/限流的返回结构，而插件的解析没跟上 —— 于是**连用都用不了**。
+
+用户 2026-12-09 实拍（**付费**账号，CN 区，所有模型都这样）：
+
+```
+502: {"message":"qoder upstream transient (http 4xx): 上游信封错误: HTTP 4xx
+{\"code\":\"4xx\",\"message\":\"{\\\"code\\\":\\\"10605\\\",\\\"message\\\":\\\"{\\\\\\\"isQueued\\\\\\\":true,
+\\\\\\\"modelKey\\\\\\\":\\\\\\\"mmodel_latest\\\\\\\",\\\\\\\"queueCount\\\\\\\":0,\\\\\\\"queueType\\\\\\\":\\\\\\\"p2\\\\\\",
+\\\\\\\"retryAfterSeconds\\\\\\\":30,\\\\\\\"serviceAvailable\\\\\\\":false,\\\\\\\"subCode\\\\\\\":\\\\\\\"RESOURCE_LIMIT\\\\\\\"}\"}"}
+[upstream retry-after 30s]","code":"upstream_error","type":"qoder_error"}
+```
+
+上游说的是三件清楚的事：**在排队**（`isQueued:true`）、**等 30 秒**
+（`retryAfterSeconds:30`）、**这条线路没东西可服务**（`serviceAvailable:false` +
+`queueCount:0`）。插件却报了一次**终结性的 502**。三个独立缺陷叠在一起：
+
+#### 缺陷 1：剥信封时被「非 JSON 前缀」卡住（排队证据全部读不到）
+
+`envelopeRecords()` 旧实现要求这一层**以 `{` 开头**才肯解析。但插件自己写给宿主的
+失败文案带着前缀（`上游信封错误: HTTP 4xx {…}`），而这段文案又会被当作「上游的
+body」喂回解析器 —— 整个信封解析失败，`isQueued` / `retryAfterSeconds` /
+`serviceAvailable` **一个都读不到**。
+
+**改法**：剥壳时**跳过前缀、找第一个 `{`**。前缀里没有 `{`，所以那个 `{` 之后一定
+是信封本体。
+
+#### 缺陷 2：上游不再给最内层的 `code` 字段了（排队被读成「凭据被拒」）
+
+上游新的最内层长这样（论坛实拍，嵌套 4 层）：
+
+```json
+{"errorCode":0,"isQueued":true,"modelKey":"qmodel_latest","queueCount":1,
+ "queueType":"p4","retryAfterSeconds":60,"serviceAvailable":true,
+ "subCode":"RESOURCE_LIMIT","waitTime":60}
+```
+
+**它没有 `code` 字段** —— 只有 `errorCode: 0`（那是「没有内层错误」的意思，不是
+业务码）。于是 `deepestBusinessCode()` 剥到这一层读不到码，`fallback` 里留着外层的
+`403` ⇒ `classifyFailure` 判成 **`auth`**（凭据被拒）⇒ **好账号被永久踢出池**，
+并叫用户去换 PAT —— 而真相是「排队 60 秒」。
+
+**改法**：**排队事实本身就是业务码的证据**。`isQueued: true` 只对应一个业务码
+（`10605` = Model request is queued），所以当某一层带了排队事实（`isQueued` /
+`subCode: RESOURCE_LIMIT`）却没有可识别的 `code` 时，用它反推 `10605`。判据收紧到
+「**没读到任何可识别业务码时**才用」，不盖住上游真的给了业务码的情形。
+
+#### 缺陷 3：排队的 kind 让宿主判成不可重试（这才是 502 的由来）
+
+插件把 `transient` 映射成 **502**。而宿主在 pi-ai 这条路由上**只从文案分类**
+（`classifyPiAiError`，抄在 `tests/fixtures/host-piai-classifier.json`）：
+
+```js
+if (/\b(?:401|403)\b/.test(statusSource)) return "AUTH";
+if (isQuotaExceededError(message)) return QUOTA_EXCEEDED_CODE;
+if (/\b429\b/.test(statusSource) || /rate.?limit/i.test(message)) return "RATE_LIMIT";
+if (/\b5\d\d\b/.test(statusSource)) return "SERVER";
+… return "PI_AI_ERROR";
+```
+
+裸的 `401|403` 被净化器换成了 `4xx`（那是为了骗过第一道 AUTH 正则，否则排队会被
+判成「API 密钥无效」），而 **`4xx` 不匹配任何分支** ⇒ 落到兜底的 `PI_AI_ERROR`
+⇒ **不在宿主的原地重试集里**。于是上游明明说了「等 30 秒再来」，用户拿到的却是一次
+终结性的失败。
+
+**改法**：**排队改判 `rate-limited`**（⇒ shim 报 **429** ⇒ 宿主判 `RATE_LIMIT`，
+可原地重试）。同族的 `dsh-connect-workbuddy` 走的就是这条路：它的排队文案是
+「上游限流，请稍后重试」。
+
+**为什么不是 `transient`**：两者的差别只在**宿主怎么对待**（429 在原地重试集里，
+502 不在），而排队的事实是「上游暂时不接，稍后就好」—— 与限流同族。
+**为什么绝不能是 `auth`**：那是永久剔除账号 + 叫用户换 PAT，而排队换个 PAT 毫无
+意义。
+
+#### 一处刻意**不改**的地方：池的判定
+
+`outcomeOfFailure()` 里「排队优先于 kind」那条纪律（issue #29）让池的判定**完全
+不受 kind 变化影响**：
+
+- `serviceAvailable:false` + `queueCount:0` ⇒ 仍记 **`unavailable`**（上游整体在
+  拒服务，换号换 PAT 都没用）；
+- `serviceAvailable:true` ⇒ 仍记 **`queued`**（等等就好）。
+
+`tests/index.spec.ts` 新增一条钉住这个不变式 —— kind 变了而池的判定没变，是两处
+独立的事实，不是巧合。
+
+#### 顺带澄清：等还是不等
+
+「上游整体拒服务」（`serviceAvailable:false`）时插件**不**按申报时长白等
+（issue #30 的闸门）：队列里一个人都没有，那 30 秒不是「轮到你」的时刻。这条
+保持不变 —— 剩下能做的只有**等上游自己恢复**，而宿主的 429 重试阶梯正好干这件事。
+
 ### 变更：版本号重置为 1.0.0
 
 上游的发布线到 **1.27.1** 为止。本分支**从 1.0.0 重新起算** —— 它是一条**独立的
@@ -118,20 +212,22 @@
 ### 验证
 
 - `pnpm run typecheck` 全绿（`tsconfig.json` + `tsconfig.client.json`）。
-- `pnpm run test` 全绿：**1505 例通过 / 20 跳过**（68 个 spec 文件）。
+- `pnpm run test` 全绿：**1522 例通过 / 18 跳过**（68 个 spec 文件）。
 - `pnpm run build` 通过（`lib/index.js` ESM 290.58 kB + `lib/client.js` CJS 503.93 kB）。
 - `pnpm exec vitest run tests/privacy.spec.ts` 全绿（27 例），**在 build 之后**跑的 ——
   护栏要扫 `lib/`，因为它随 npm 包发布，源码注释会原样进去。
 
 ### 已知限制（本版）
 
-- **未在真机上验证过**：本分支只做了标识与文档层面的改动（没有一行运行时逻辑变更），
-  但**换标识本身就是有风险的动作** —— 客户端 bundle 的模块 id、样式归属、心跳字段
-  三处都靠「包名 == 某个常量」这条隐式约定连着。首次安装后请确认设置页能打开、
-  模型能进选择器、`doctor` 能报出心跳。
-- **上游的停更原因之一（提示词变更）在本分支同样存在**：本分支**没有**修复它 ——
-  本版只改名，不动协议层。如果上游协议确实变了，那需要的是一次**功能性的**跟进，
-  属于本分支 1.1.0 之后的事。
+- **未在真机上验证过**：本分支做了标识层面的改动**与一处协议层适配**（排队信封的
+  三处缺陷，见上）。协议层那部分**有完整的单测与端到端断言**（含宿主分类器的
+  可执行版本），但**没有对着真实上游跑过** —— 首次安装后请确认：
+  - 设置页能打开、模型能进选择器、`doctor` 能报出心跳（标识改动的三项）；
+  - 真实排队时看到的是「限流 / 稍后重试」而不是一次 502（协议适配那项）。
+- **上游的整体拒服务（`serviceAvailable:false`）只能等上游自己恢复**：插件不按
+  申报时长白等（issue #30 的闸门，队列里没有人时等多久都没用），能做的只是把它
+  报成可重试的限流、让宿主的 429 阶梯去等。**这不是插件能绕过的** —— 上游在限流
+  时，插件能做的最有价值的事是**不把它误报成「你的凭据坏了」**。
 - **老配置需要手工迁移**，见 README「从原版迁移」。
 
 ---

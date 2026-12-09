@@ -1700,6 +1700,24 @@ export function retryAfterMsOf(detail: string): number | undefined {
  *
  * 这里把「剥信封」收成**一处**实现，两个读者共用，避免两处再次漂移。深度
  * 上限沿用 {@link MAX_CODE_NESTING}。
+ *
+ * ## 「前面粘了一段话」也是上游的一种形状（2026-12 现场）
+ *
+ * 旧实现要求这一层**以 `{` 开头**才肯解析，于是这样一条 detail 整段解析失败：
+ *
+ * ```
+ * 上游信封错误: HTTP 4xx {"code":"4xx","message":"{\"code\":\"10605\",…}"}
+ * ```
+ *
+ * 那段前缀不是上游的原始 body，而是**插件自己拼过的文案**（`hostFailureMessage`
+ * 写的前缀 + `hostMessageText` 把裸 401/403 净化成的 `4xx`）。它一路带进了
+ * 错误对象的消息里，于是又被当作「上游的 body」喂回解析器 —— 排队证据
+ * （`isQueued` / `retryAfterSeconds` / `serviceAvailable`）**全部读不到**，
+ * 403 于是回落成 `auth`：好账号被永久踢出池、用户被叫去换 PAT。
+ *
+ * 修法是**跳过前缀、找到第一个 `{`**：前缀里没有 `{`，所以「第一个 `{` 之后」
+ * 一定就是信封本体。这不引入歧义 —— 前缀里若含 `{`，那也只是把起点往右挪，
+ * 而 JSON 解析失败时本来就会停在这一层。
  */
 function envelopeRecords(detail: string): Array<Record<string, unknown>> {
   const records: Array<Record<string, unknown>> = []
@@ -1707,8 +1725,11 @@ function envelopeRecords(detail: string): Array<Record<string, unknown>> {
   for (let depth = 0; depth < MAX_CODE_NESTING; depth += 1) {
     let record: Record<string, unknown>
     if (typeof text === 'string') {
-      if (!text.startsWith('{')) break
-      const parsed = parseJson(text)
+      const trimmed = text.trim()
+      // 跳过前缀：从第一个 `{` 开始（见上面「前面粘了一段话」那节）。
+      const brace = trimmed.indexOf('{')
+      if (brace < 0) break
+      const parsed = parseJson(trimmed.slice(brace))
       if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) break
       record = parsed as Record<string, unknown>
     } else if (typeof text === 'object' && text !== null && !Array.isArray(text)) {
@@ -1808,13 +1829,40 @@ export function upstreamUnavailableOf(queue: QoderQueueState | undefined): boole
  *    返回外层就还是 `auth`。
  * 3. **认不出就原样回落 `classifyHttpStatus`** —— `TOKEN_EXPIRE` 这类字符串码、
  *    非 JSON body、空 body 的行为与改动前逐字一致（真被拒的那一侧不能被改坏）。
+ *
+ * ## 2026-12：上游不再给最内层的 `code` 字段了
+ *
+ * 上游停更期间调整了排队信封的形状，最内层变成：
+ *
+ * ```json
+ * {"errorCode":0,"isQueued":true,"modelKey":"qmodel_latest","queueCount":1,
+ *  "queueType":"p4","retryAfterSeconds":60,"serviceAvailable":true,
+ *  "subCode":"RESOURCE_LIMIT","waitTime":60}
+ * ```
+ *
+ * **它没有 `code` 字段** —— 只有 `errorCode: 0`（那是「没有内层错误」的意思，
+ * 不是业务码）。于是旧实现剥到这一层读不到码，`fallback` 里留着外层的 `403`
+ * ⇒ `classifyFailure` 判成 **`auth`** ⇒ 好账号被永久踢出池 + 用户被叫去换 PAT。
+ *
+ * 修法：**排队事实本身就是业务码的证据**。`isQueued: true` 只对应一个业务码
+ * （`10605` = Model request is queued，见官方码表），所以当某一层带了排队字段
+ * 却没带可识别的 `code` 时，就用它反推 `10605`。
+ *
+ * 判据收紧到**只在没读到任何可识别码时**才用（`fallback` 记的是 HTTP 语义码
+ * `403` 之类，不是业务码）—— 否则会盖住上游真的给了业务码的情形。
  */
 export function deepestBusinessCode(detail: string): string | undefined {
   let fallback: string | undefined
   // 与 `retryAfterMsOf` 共用同一条剥壳路径（`envelopeRecords`）：issue #26 的
   // 现场里 `message` 是**对象**的那种信封此前读不到内层业务码，于是 `10605`
   // 被丢掉、403 回落成 `auth` —— 排队被说成「凭据被拒」。
+  let queuedEvidence = false
   for (const record of envelopeRecords(detail)) {
+    // 排队证据：上游明说「在排队」。它既是「这层没有业务码」的兜底依据，也是
+    // 「这层不该被当成业务码」的依据（`code` 可能是 HTTP 语义码）。
+    if (record.isQueued === true || record.subCode === 'RESOURCE_LIMIT') {
+      queuedEvidence = true
+    }
     const raw = record.code
     let code: string | undefined
     if (typeof raw === 'string' && raw !== '') code = raw
@@ -1825,6 +1873,11 @@ export function deepestBusinessCode(detail: string): string | undefined {
       if (classifyBusinessCode(code) !== 'unknown') return code
       if (fallback === undefined) fallback = code
     }
+  }
+  // 只在**没有读到任何可识别业务码**时，才用排队事实反推 `10605`。
+  // 排队只有一个业务码，所以这不是猜测 —— 是把上游没重复给出的那个码补上。
+  if (queuedEvidence && classifyBusinessCode(fallback ?? '') === 'unknown') {
+    return QUEUE_BUSINESS_CODE
   }
   return fallback
 }
@@ -1855,8 +1908,34 @@ export function deepestBusinessCode(detail: string): string | undefined {
  * 取码用 {@link deepestBusinessCode} 而不是 {@link businessCodeOf}：业务码可能
  * 藏在第二/三层包装里（issue #6 的实拍帧），只剥一层就会把「排队」当成
  * 「凭据被拒」，进而永久剔除一个其实几分钟就自愈的账号。
+ *
+ * ## 2026-12：排队改判 `rate-limited`（不是 `transient`）
+ *
+ * `transient` 会让 shim 报 **502**（`ERROR_MAP.transient.status`）。而宿主的
+ * 分类器（`classifyPiAiError`）在文案开头找不到 `401|403|429|5\d\d` 任一档时，
+ * 落到兜底的 `PI_AI_ERROR` —— **那不在宿主的原地重试集里**。于是上游明明说了
+ * 「等 30 秒再来」，用户拿到的却是一次终结性的 502。
+ *
+ * `rate-limited` 走的是 **429**（宿主认，且它本��就是「稍后重试」），文案里再
+ * 带上「限流」字样（命中宿主�� `/rate.?limit/i`）。同族的 `dsh-connect-workbuddy`
+ * 用的就是这条路：它的排队文案是「上游限流，请稍后重试」。
+ *
+ * **为什么排队该归 `rate-limited` 而不是 `transient`**：两者的差别只在**宿主
+ * 怎么对待**（429 在原地重试集里，502 不在），而排队的事实是「上游暂时不接，
+ * 稍后就好」—— 与限流同族。**它更不能是 `auth`**：那是永久剔除账号 + 叫用户
+ * 换 PAT，而排队换个 PAT 毫无意义。
+ *
+ * 判据收紧到「**上游自己说了在排队**」：只有 `queue.isQueued === true` 才走这条
+ * 路，其余情况一律沿用原分类 —— 不把普通瞬时故障也说成限流。
  */
 export function classifyFailure(status: number, detail: string): UpstreamErrorKind {
+  // 排队信封（2026-12）：上游自己说了在排队 —— 判成 `rate-limited`（429），
+  // 别让宿主把它当成终结性的 502。判据见上面的说明。
+  //
+  // **这条必须在业务码之前**：排队码 `10605` 本身在码表里是 `transient`，而
+  // `transient` 走 502 ⇒ 宿主判 `PI_AI_ERROR`（不在原地重试集里）。所以先问
+  // 「上游是不是在排队」，再问「码表怎么说」。
+  if (queueOf(detail)?.isQueued === true) return 'rate-limited'
   const code = deepestBusinessCode(detail)
   if (code !== undefined) {
     const byCode = classifyBusinessCode(code)
@@ -1913,6 +1992,15 @@ const QUOTA_CODES: ReadonlySet<string> = new Set([
 const REQUEST_CODES: ReadonlySet<string> = new Set(['416', '430', '80411', '80412'])
 
 const TRANSIENT_CODES: ReadonlySet<string> = new Set(['500', '10408', '10500', '10605'])
+
+/**
+ * 排队对应的业务码（官方码表：`10605` = Model request is queued）。
+ *
+ * 单独提出来是因为 2026-12 的上游新信封**不再重复给出**这个码（最内层只有
+ * `errorCode: 0`），而排队事实（`isQueued` / `subCode: RESOURCE_LIMIT`）仍然
+ * 在 —— 于是要用排队事实把它补回来。见 {@link deepestBusinessCode}。
+ */
+const QUEUE_BUSINESS_CODE = '10605'
 
 const CONTENT_POLICY_MARKERS = [
   'DataInspectionFailed',
