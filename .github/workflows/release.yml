@@ -1,0 +1,69 @@
+name: Release
+
+# 发布链：推 `v*` tag（或手动触发）→ CI 通过 OIDC Trusted Publisher 把
+# package.json 里的版本送进 npm 暂存区。CI 不持有任何长期 token，也不需要
+# 在本机跑 `npm publish`；真正对外可见要维护者批准（`npm stage approve`，2FA）。
+#
+# 前置（一次性，只能在 npmjs.com 上配）：
+#   包设置 → Trusted Publisher → GitHub Actions
+#   用户 Allisam-c / 仓库 dsh-connect-qoder-continued / 工作流 release.yml
+#   Allowed actions：`npm stage publish` 默认放行；要「推 tag 即上线」再勾 `npm publish`。
+#
+# 为什么默认走暂存：npm 对新建的 trusted publisher 默认只允许暂存发布；暂存把
+# 「CI 能打包」与「人批准上线」分开，多一道闸门。要换成直接发布时，只需把最后
+# 一步改成 `npm publish`，并在 npmjs.com 勾上对应权限。
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # OIDC：换取 npm 的短期凭证。缺这一行会在发布时 401。
+  id-token: write
+
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 11
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: 'https://registry.npmjs.org'
+          # 发布构建不复用缓存，避免把被污染的依赖带进 tarball。
+          package-manager-cache: false
+
+      # Node 24 自带的 npm 未必有 `stage` 子命令（需要 >= 11.15）。
+      - name: Ensure npm supports staged publishing
+        run: npm install -g npm@12
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check tag matches package.json
+        # 手动触发（workflow_dispatch）没有 tag 可对，跳过。
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          want="${GITHUB_REF_NAME#v}"
+          got="$(node -p "require('./package.json').version")"
+          if [ "$want" != "$got" ]; then
+            echo "tag ${GITHUB_REF_NAME} 与 package.json 的 ${got} 不一致" >&2
+            exit 1
+          fi
+
+      # prepack 会跑 `npm run build`，与本地 `pnpm run build` 同源。
+      - name: Stage package on npm
+        run: npm stage publish
