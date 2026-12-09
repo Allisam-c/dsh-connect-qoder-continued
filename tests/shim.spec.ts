@@ -273,6 +273,102 @@ describe('Qoder shim chat translation', () => {
     expect(data.error.message).toContain('429 upstream')
   })
 
+  // ==========================================================================
+  // 2026-12：排队不能沿用「真限流」的那套 code 翻译
+  //
+  // 背景：`rate-limited` 这个 kind 被翻译成 **`quota_exceeded`**，因为上游真 429 的
+  // 冷却常常以小时计，宿主若原地重试会把整个重试预算烧在一个不可能在退避窗口内
+  // 恢复的端点上。这条翻译是对的（既有契约，见上面那条用例）。
+  //
+  // 但 2026-12 把**排队**也归进了 `rate-limited`（排队 = 上游暂时不接、稍后放行），
+  // 于是排队**继承**了那个翻译 —— 而 `quota_exceeded` 恰好撞上宿主 QUOTA 分支的
+  // 正则：
+  //
+  //   /\b(?:quota|usage[\s_-]+limit)[\s_-]+(?:exceeded|exhausted|reached)\b/i
+  //
+  // ⇒ 宿主判 **QUOTA** ⇒ 渲染层用中立文案 **`当前请求的额度已用尽`** 覆盖掉提供方
+  // 的消息 —— 用户看到的是「额度用尽」，而真相是「排队，等 30 秒」。
+  //
+  // **两者的处置完全相反**：真限流不该原地重试（等不回来），排队**应该**原地重试
+  // （上游说了等 30 秒）。所以它们必须用**不同的 code**。
+  //
+  // 改法：排队单独一档，code 用 `rate_limit_exceeded`（宿主正则 `/\b429\b/` 与
+  // `/rate.?limit/i` 都命中它 ⇒ RATE_LIMIT ⇒ 原地重试）；真限流继续用
+  // `quota_exceeded`（那条翻译不动 —— 它防的是「烧光重试预算」）。
+  // ==========================================================================
+  describe('排队与真限流用不同的 code（2026-12）', () => {
+    /** 造一个「排队」的上游：isQueued:true + serviceAvailable:false + 30 秒。 */
+    function queuedUpstream(): QoderUpstreamClient {
+      return {
+        chatStream: async () => {
+          throw new QoderUpstreamError(
+            'rate-limited',
+            '上游信封错误: HTTP 403 {"code":"403","message":"{\\"code\\":\\"10605\\",…}"}',
+            403, '10605', 30_000,
+            { isQueued: true, queueCount: 0, queueType: 'p2', retryAfterSeconds: 30, serviceAvailable: false },
+          )
+        },
+      } as unknown as QoderUpstreamClient
+    }
+
+    it('排队的 code 是 rate_limit_exceeded（宿主判 RATE_LIMIT → 原地重试）', async () => {
+      const shim = await startShim({ upstream: queuedUpstream(), queueWaitMaxMs: 0 })
+      const resp = await chat(shim, {})
+      const data = (await resp.json()) as { error: { code: string; message: string } }
+      expect(data.error.code).toBe('rate_limit_exceeded')
+      // **不能**是 quota_exceeded：那个词会被宿主判成 QUOTA，然后显示
+      // 「当前请求的额度已用尽」—— 与「排队」完全不是一回事。
+      expect(data.error.code).not.toBe('quota_exceeded')
+    })
+
+    // ==========================================================================
+    // 2026-12 补测：**宿主是从整条响应体里读到 code 的**，不是只看文案
+    //
+    // 上面那条断言只钉住了插件返回的 code。但用户看到的「额度已用尽」还差一层：
+    //
+    //   插件 429 + body {"error":{"message":"…","code":"quota_exceeded"}}
+    //     → openai SDK 的 APIError.makeMessage：message = `429 <文案>`
+    //     → pi-ai 的 formatProviderError：发现 message 不含 body 全文
+    //       ⇒ 返回 **`429: <完整 body JSON>`**（body 里有 code！）
+    //     → 宿主的 classifyPiAiError 对**这条**跑 isQuotaExceededError
+    //       ⇒ body 里的 "quota_exceeded" 命中 /\bquota[_-]exceeded\b/ ⇒ **QUOTA**
+    //       ⇒ 渲染层用中立文案「当前请求的额度已用尽」覆盖掉提供方消息
+    //
+    // 所以**光改文案不够** —— code 会经由响应体绕回分类器。下面这条把整条链路
+    // 复刻一遍（SDK 的 makeMessage + pi-ai 的 formatProviderError + 宿主分类器），
+    // 钉住「排队 ⇒ RATE_LIMIT」。
+    // ==========================================================================
+    it('经由响应体绕一圈，排队仍被判 RATE_LIMIT（不是 QUOTA）', async () => {
+      const shim = await startShim({ upstream: queuedUpstream(), queueWaitMaxMs: 0 })
+      const resp = await chat(shim, {})
+      const body = await resp.json() as { error: { code: string; message: string } }
+
+      // ① openai SDK 的 APIError.makeMessage（core/error.js）
+      const status = resp.status
+      const msg = body.error?.message ?? JSON.stringify(body)
+      const sdkMessage = status && msg ? `${status} ${msg}` : msg
+
+      // ② pi-ai 的 formatProviderError（utils/error-body.js）：message 不含 body 全文
+      //    时，返回 `状态: body` —— **body 里带着 code**。
+      const bodyText = JSON.stringify(body)
+      const errorMessage = sdkMessage.includes(bodyText)
+        ? sdkMessage
+        : `${status}: ${bodyText}`
+
+      // ③ 宿主对这条跑 classifyPiAiError。
+      expect(classifyPiAiError(errorMessage)).toBe('RATE_LIMIT')
+      expect(classifyPiAiError(errorMessage)).not.toBe('QUOTA')
+    })
+
+    it('真限流（上游 429、无排队证据）仍然用 quota_exceeded（既有契约不动）', async () => {
+      const shim = await startShim({ upstream: stubUpstream({ 'pt-stub': 'rate-limited' }) })
+      const resp = await chat(shim, {})
+      const data = (await resp.json()) as { error: { code: string } }
+      // 这一条**不能**跟着改：上游 429 的冷却以小时计，宿主原地重试会烧光预算。
+      expect(data.error.code).toBe('quota_exceeded')
+    })
+  })
+
   it('keeps mid-stream failures inside the SSE stream', async () => {
     const upstream = {
       chatStream: async (_c: string, _m: string, _msgs: unknown[], options: { onDelta: (d: Delta) => void }) => {

@@ -247,13 +247,39 @@ function originIsLoopback(origin: string | undefined): boolean {
  * 整个重试预算烧在一个不可能在退避窗口内恢复的端点上。翻成 `quota_exceeded`
  * 是宿主认得的词，也符合上游「此刻不可用」的实际语义；HTTP 状态保持 429
  * 不动（那是上游真实返回的），上游自己的消息仍原文透传给人读。
+ *
+ * ## 2026-12：排队**不能**沿用这一档的翻译
+ *
+ * `quota_exceeded` 恰好撞上宿主 QUOTA 分支的正则：
+ *
+ * ```
+ * /\b(?:quota|usage[\s_-]+limit)[\s_-]+(?:exceeded|exhausted|reached)\b/i
+ * ```
+ *
+ * ⇒ 宿主判 **QUOTA** ⇒ 渲染层用中立文案 **`当前请求的额度已用尽`** 覆盖掉提供方
+ * 的消息。2026-12 把**排队**也归进了 `rate-limited`（排队 = 上游暂时不接、稍后
+ * 放行），于是排队**继承**了那个翻译 —— 用户看到「额度用尽」，而真相是「排队，
+ * 等 30 秒」。
+ *
+ * **两者的处置完全相反**：真限流**不该**原地重试（等不回来），排队**应该**原地
+ * 重试（上游说了等 30 秒）。所以它们必须用不同的 code：排队用
+ * `rate_limit_exceeded`（宿主正则 `/\b429\b/` 与 `/rate.?limit/i` 都命中它 ⇒
+ * RATE_LIMIT ⇒ 原地重试），真限流继续用 `quota_exceeded`（防「烧光重试预算」，
+ * 那条翻译不动）。
  */
 const KIND_HOST_CODE: Partial<Readonly<Record<UpstreamErrorKind, string>>> = {
   'rate-limited': 'quota_exceeded',
 }
 
-/** 首字节前失败写给宿主的 code（宿主按它分类）；流内错误帧仍用原 code。 */
-function hostErrorCode(kind: UpstreamErrorKind): string {
+/**
+ * 首字节前失败写给宿主的 code（宿主按它分类）；流内错误帧仍用原 code。
+ *
+ * `queued` = 上游明说「在排队」（`queue.isQueued === true`）。那一档与「上游真
+ * 429 限流」必须分开：前者该原地重试，后者不该 —— 理由见 {@link KIND_HOST_CODE}
+ * 的 2026-12 那节。
+ */
+function hostErrorCode(kind: UpstreamErrorKind, queued = false): string {
+  if (queued && kind === 'rate-limited') return 'rate_limit_exceeded'
   return KIND_HOST_CODE[kind] ?? ERROR_MAP[kind].code
 }
 
@@ -425,7 +451,7 @@ export function createQoderShim(options: QoderShimOptions): QoderShim {
       void handleRequest(req, res).catch((error) => {
         const upstream = isQoderUpstreamError(error)
         const status = upstream ? ERROR_MAP[error.kind].status : 500
-        const code = upstream ? hostErrorCode(error.kind) : 'internal_error'
+        const code = upstream ? hostErrorCode(error.kind, error.queue?.isQueued === true) : 'internal_error'
         const raw = String((error as Error).message ?? 'internal error')
         // 与下面两条路径用同一个 formatter：这条也会承载上游错误（`handleRequest`
         // 内层未捕获的抛出），只净化而不带 kind 前缀会落到宿主的 TRANSPORT 兜底。
@@ -900,7 +926,7 @@ export function createQoderShim(options: QoderShimOptions): QoderShim {
               // 它净化，`note` 与上游申报的重试间隔都从它过一遍（S3：拼在净化
               // 之后就会绕过）。
               message: hostFailureMessageOf({ ...error, message: error.message.slice(0, 400) }, note),
-              code: hostErrorCode(error.kind),
+              code: hostErrorCode(error.kind, error.queue?.isQueued === true),
               type: 'qoder_error',
             },
           }, error.retryAfterMs)
@@ -961,7 +987,11 @@ export function createQoderShim(options: QoderShimOptions): QoderShim {
     const errChunk = makeChunk(id, created, model)
     errChunk.choices[0]!.finish_reason = 'error'
     const upstream = isQoderUpstreamError(error)
-    const code = upstream ? ERROR_MAP[error.kind].code : 'upstream_error'
+    // 与非流式路径走**同一个**翻译函数（`hostErrorCode`）：否则真限流在流内是
+    // `rate_limit_exceeded`、在非流式是 `quota_exceeded`，同一件事两种说法。
+    const code = upstream
+      ? hostErrorCode(error.kind, error.queue?.isQueued === true)
+      : 'upstream_error'
     const raw = String((error as Error).message ?? 'internal error')
     // 流内帧同样要净化：宿主对 pi-ai 的 `case "error"` 分支拿
     // `message.errorMessage` 跑同一个 `classifyPiAiError`，所以这条路径漏了

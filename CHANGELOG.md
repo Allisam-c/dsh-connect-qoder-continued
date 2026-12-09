@@ -175,6 +175,48 @@ if (/\b5\d\d\b/.test(statusSource)) return "SERVER";
 **为什么绝不能是 `auth`**：那是永久剔除账号 + 叫用户换 PAT，而排队换个 PAT 毫无
 意义。
 
+#### 缺陷 3b：code 会**经由响应体绕回分类器** ⇒ 排队被说成「额度已用尽」
+
+上一条改完，用户看到的仍是**「当前请求的额度已用尽」**（宿主的中立文案
+`message.failure.quota`）。继续往下读宿主与 pi-ai 的源码才发现**光看文案不够** ——
+code 会绕一圈回来：
+
+```
+插件 429 + body {"error":{"message":"…","code":"quota_exceeded"}}
+  → openai SDK 的 APIError.makeMessage：message = `429 <文案>`
+  → pi-ai 的 formatProviderError：发现 message 不含 body 全文
+    ⇒ 返回 **`429: <完整 body JSON>`**（**body 里带着 code**）
+  → 宿主的 classifyPiAiError 对**这条**跑 isQuotaExceededError
+    ⇒ body 里的 "quota_exceeded" 命中 /\bquota[_-]exceeded\b/ ⇒ **QUOTA**
+    ⇒ 渲染层用中立文案「当前请求的额度已用尽」覆盖掉提供方消息
+```
+
+`quota_exceeded` 这个翻译当初是为「上游**真** 429 限流」设计的 —— 那时上游的
+冷却以小时计，宿主若原地重试会把整个重试预算烧在一个不可能在退避窗口内恢复的
+端点上（既有契约，见 `tests/shim.spec.ts` 里「真限流仍然用 quota_exceeded」那条）。
+但 2026-12 把**排队**也归进了 `rate-limited`，于是排队**继承**了那个翻译 ——
+而它恰好撞上宿主的 QUOTA 正则。
+
+**排队与真限流的处置完全相反**：真限流**不该**原地重试（等不回来），排队**应该**
+原地重试（上游说了等 30 秒）。所以它们必须用不同的 code：
+
+| 情形 | code | 宿主判 | 显示 |
+| --- | --- | --- | --- |
+| 上游真 429（无排队证据） | `quota_exceeded` | QUOTA | 「额度已用尽」（既有契约，不动） |
+| **排队**（`isQueued:true`） | **`rate_limit_exceeded`** | **RATE_LIMIT** | 原样显示「限流/排队」 |
+
+**改法**：`hostErrorCode(kind, queued)` 多带一个「上游是不是在排队」的上下文 ——
+排队那一档用 `rate_limit_exceeded`，其余照旧。三条写给宿主的路径（非流式 JSON
+错误、流内错误帧、兜底异常）**统一**走这个函数（此前流内帧绕过了它，导致同一
+件事在两条路径上两种说法）。
+
+> 这一节的结论是**读源码 + 复刻整条链路**得出的，不是猜的：宿主的
+> `classifyPiAiError`（`app.asar` 内的 `llm-pi-ai/lib/index.js`）、pi-ai 的
+> `formatProviderError`（`utils/error-body.js`）、openai SDK 的
+> `APIError.makeMessage`（`core/error.js`）三处的原文逐字读过。`tests/shim.spec.ts`
+> 里新增的「经由响应体绕一圈，排队仍被判 RATE_LIMIT」那条用例**复刻了整条链路**
+> （SDK 拼 message → pi-ai 拼 body → 宿主分类），所以它会在任一环改坏时变红。
+
 #### 一处刻意**不改**的地方：池的判定
 
 `outcomeOfFailure()` 里「排队优先于 kind」那条纪律（issue #29）让池的判定**完全
@@ -252,7 +294,7 @@ nothing to serve" ⇒ **honour Retry-After once, then stop and name the lane**
 ### 验证
 
 - `pnpm run typecheck` 全绿（`tsconfig.json` + `tsconfig.client.json`）。
-- `pnpm run test` 全绿：**1522 例通过 / 18 跳过**（68 个 spec 文件）。
+- `pnpm run test` 全绿：**1526 例通过 / 18 跳过**（68 个 spec 文件）。
 - `pnpm run build` 通过（`lib/index.js` ESM 290.58 kB + `lib/client.js` CJS 503.93 kB）。
 - `pnpm exec vitest run tests/privacy.spec.ts` 全绿（27 例），**在 build 之后**跑的 ——
   护栏要扫 `lib/`，因为它随 npm 包发布，源码注释会原样进去。
