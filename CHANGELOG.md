@@ -322,6 +322,34 @@ lane" 的 `once` 指的是**这条线路**一次，不是「宿主每一轮各�
   报成可重试的限流、让宿主的 429 阶梯去等。**这不是插件能绕过的** —— 上游在限流
   时，插件能做的最有价值的事是**不把它误报成「你的凭据坏了」**。
 - **老配置需要手工迁移**，见 README「从原版迁移」。
+- **【未解决】带着 DSH 的 system prompt 发请求会被上游判成 `RESOURCE_LIMIT`**。
+  2026-12-09 排查到的事实（全部来自「捕获宿主真实请求体后原样重放」）：
+
+  | 重放形状 | 结果 |
+  | --- | --- |
+  | 原样（system + 6 条 user + 65 工具，98 KB） | **被拒** `rate-limited` / `10605` |
+  | 去掉 system 消息，其余不动 | **成功** |
+  | 只发 user 消息 | **成功** |
+  | 同样的 system 长度、内容换成 `x` 填充 | **成功** |
+  | 把 `isVl` 关掉 | 仍被拒 |
+
+  ⇒ **触发条件是 system 消息的*内容*，不是长度、不是工具数、不是视觉开关。**
+  同一账号同一模型在官方客户端正常使用（用户实测），所以这是**上游对特定
+  prompt 内容的判定**，不是账号或模型的问题。
+
+  **尚未定位到具体是哪一段**。下一步的二分方向（回家继续）：
+
+  1. 该 system prompt 里嵌了一个 ` ```dsh-ui ` 围栏块 —— 围栏会嵌套进 JSON
+     字符串信封，是首要嫌疑（可能把外层信封提前截断/搅乱）；
+  2. `# RUNTIME CONTEXT` / `ACTIVE SESSION` 这类大写标记段落，可能被上游当成
+     控制指令；
+  3. Memmy 记忆召回段落。
+
+  做法：把 system prompt 按这三种成分分别剔除后再重放，四种变体一次跑完即可定位。
+  **捕获与重放的方法**：在 `shim.ts` 的失败出口把 `{model,key,isReasoning,
+  reasoningEffort,sessionId,supportsImages,messages,tools}` 落盘到
+  `os.tmpdir()/qoder-last-body.json`，再用 `QoderUpstreamClient.chatStream`
+  原样喂回去（注意 `messages`/`tools` 都要照抄，tools 不传会改变结果）。
 
 ---
 
