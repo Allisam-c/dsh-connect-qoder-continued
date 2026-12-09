@@ -1332,6 +1332,39 @@ describe('issue #29：排队时 shim 自己等掉申报的时长，再交给宿�
    * false`、`queueCount: 0`）必须显式传进来 —— 它曾经被当成「应该等」钉在测试
    * 里，正是因为这里默认写了 `false` 却没人注意。
    */
+  /**
+   * 2026-12 **真实形状**的排队：`rate-limited` + 429 + 排队证据。
+   *
+   * 与上面 `queuedThenOk`（旧形状 `transient`/502）并存是刻意的：旧形状代表
+   * 「上游还没换信封时的样子」，新形状代表现状。两者都会在解析层被归一成
+   * `rate-limited`，但**走到 shim 的错误对象**形状不同，断言不能混用。
+   */
+  function limitedUpstream(
+    calls: number[] = [],
+    queue: { queueCount?: number, serviceAvailable?: boolean } = {},
+    retryAfterMs = 30_000,
+  ): QoderUpstreamClient {
+    return {
+      chatStream: async () => {
+        calls.push(Date.now())
+        throw new QoderUpstreamError(
+          'rate-limited',
+          '上游信封错误: HTTP 4xx {"code":"4xx","message":"{\\"code\\":\\"10605\\",…}"}',
+          429,
+          '10605',
+          retryAfterMs,
+          {
+            isQueued: true,
+            queueCount: queue.queueCount ?? 0,
+            queueType: 'p2',
+            retryAfterSeconds: retryAfterMs / 1000,
+            ...queue.serviceAvailable === undefined ? {} : { serviceAvailable: queue.serviceAvailable },
+          },
+        )
+      },
+    } as unknown as QoderUpstreamClient
+  }
+
   function queuedThenOk(
     retryAfterMs: number,
     calls: number[] = [],
@@ -1390,49 +1423,54 @@ describe('issue #29：排队时 shim 自己等掉申报的时长，再交给宿�
   // 等它不会让请求前进一步；而 `queueWaited` 是请求内局部变量，宿主每次重试
   // 都是新请求 ⇒ 每轮都白等一次。
   //
-  // ⚠️ **2026-12 修订**：上面那条判断被上游的现行行为推翻了。实拍（付费账号、
-  // CN 区、`mmodel_latest`）：上游回的是
-  //
-  //   {"code":"10605","message":"{\"isQueued\":true,\"modelKey\":\"mmodel_latest\",
-  //    \"queueCount\":0,\"queueType\":\"p2\",\"retryAfterSeconds\":30,
-  //    \"serviceAvailable\":false,\"subCode\":\"RESOURCE_LIMIT\",\"waitTime\":30}"}
-  //
-  // 而**同一个 PAT、同一个模型**在几十秒后又能正常作答 —— 也就是说那 30 秒确实是
-  // 「上游会放行」的最早时刻，不是「白等」。同族的 `dsh-connect-workbuddy` 对这一档
-  // 的处置也是「按 Retry-After 等一次」；上游 provider 的对照表写得更直接：
-  // `serviceAvailable:false` ⇒ "this lane has nothing to serve" ⇒
-  // **honour Retry-After once, then stop and name the lane**。
-  //
-  // 「每轮都白等一次」的担心靠 `queueWaited` 解决不了（它是请求内局部变量，宿主
-  // 每次重试都是新请求）—— 但那说的是**无限**放大。改成「等一次、仍失败就交回
-  // 宿主」之后，**一次用户请求最多白等一次**，这正是上游建议的形状。
-  it('上游整体限流（serviceAvailable: false）时也按申报时长等一次', async () => {
+  // ⚠️ **2026-12 二次修正的记录**：曾经短暂推翻过这道闸门，理由是「同一个 PAT、
+  // 同一个模型在几十秒后又能正常作答，所以那 30 秒是上游会放行的最早时刻」。
+  // 那个推理**不成立** —— 它只证明「上游会恢复」，没证明「**单次请求**等 30 秒
+  // 有效」。实测代价：宿主 5 次重试 × 每次等 30 秒 = 150 秒以上的白等，最后仍然
+  // 失败（用户只看到一个 490ms 的倒计时和一条 429）。所以闸门恢复，判据不变。
+  it('上游整体拒服务（serviceAvailable: false）时不等，原样交给宿主', async () => {
     const calls: number[] = []
+    const failures: string[] = []
     const shim = await startShim({
-      upstream: queuedThenOk(120, calls, { queueCount: 0, serviceAvailable: false }),
+      upstream: limitedUpstream(calls, { queueCount: 0, serviceAvailable: false }),
+      onServingFailure: (_id, kind) => { failures.push(kind) },
     })
     const resp = await chat(shim, {})
-    // 上游放行了 ⇒ 宿主看到 200，而不是一次失败。
-    expect(resp.status).toBe(200)
-    expect(calls).toHaveLength(2)
-    expect(calls[1]! - calls[0]!).toBeGreaterThanOrEqual(110)
+    expect(resp.status).toBe(429)
+    // 关键：一次都没有重发，也没有把那 30 秒等掉。
+    expect(calls).toHaveLength(1)
+    // 失败仍然按「排队证据 + 整体不可用」交给池子（由 liveRequestProbe 记成
+    // `unavailable`，而不是 `queued`）。
+    expect(failures).toEqual(['rate-limited'])
   })
 
-  it('整体限流等完仍失败就交回宿主（一次请求最多白等一次，不无限放大）', async () => {
+  it('整体限流时交给宿主的 code 仍是 rate_limit_exceeded（可重试，且不说「额度」）', async () => {
+    const shim = await startShim({
+      upstream: limitedUpstream([], { queueCount: 0, serviceAvailable: false }),
+    })
+    const resp = await chat(shim, {})
+    const data = (await resp.json()) as { error: { code: string } }
+    // 不等 ≠ 不可重试：code 必须让宿主的 429 阶梯接手（它才是「稍后重试」的执行者），
+    // 而且**不能**是 quota_exceeded —— 那会被渲染成「额度已用尽」。
+    expect(data.error.code).toBe('rate_limit_exceeded')
+  })
+
+  it('真排队（serviceAvailable: true）等一次仍失败就交回宿主，不无限等', async () => {
+    // 这一档才是**该等**的：上游说「在队里、会放行」。
     const calls: number[] = []
     const upstream = {
       chatStream: async () => {
         calls.push(Date.now())
         throw new QoderUpstreamError(
-          'transient', 'still limited', 403, '10605', 60,
-          { isQueued: true, queueCount: 0, queueType: 'p2', retryAfterSeconds: 0.06, serviceAvailable: false },
+          'rate-limited', 'still queued', 429, '10605', 60,
+          { isQueued: true, queueCount: 5, queueType: 'p3', retryAfterSeconds: 0.06, serviceAvailable: true },
         )
       },
     } as unknown as QoderUpstreamClient
     const shim = await startShim({ upstream, queueWaitMaxMs: 1_000 })
     const resp = await chat(shim, {})
-    expect(resp.status).toBe(502)
-    // 两次：第一次 → 等 → 重发；第二次仍限流 ⇒ 交回宿主，**不再等**。
+    expect(resp.status).toBe(429)
+    // 两次：第一次排队 → 等 → 重发；第二次仍排队 ⇒ 交回宿主，**不再等**。
     expect(calls).toHaveLength(2)
   })
 

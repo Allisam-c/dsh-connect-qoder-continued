@@ -41,7 +41,7 @@ import type { AddressInfo } from 'node:net'
 import { timingSafeEqual } from 'node:crypto'
 import { randomBytes } from 'node:crypto'
 import type { QoderUpstreamClient, QoderChatDelta, QoderQueueState, UpstreamErrorKind } from './upstream.ts'
-import { QoderUpstreamError, isQoderUpstreamError } from './upstream.ts'
+import { QoderUpstreamError, isQoderUpstreamError, upstreamUnavailableOf } from './upstream.ts'
 import type { QoderModelInfo } from './catalog.ts'
 import { shouldAnnounceFailover } from './failover-notice.ts'
 
@@ -794,34 +794,32 @@ export function createQoderShim(options: QoderShimOptions): QoderShim {
         // 上游说「在排队、等 N 秒再来」时，先自己等掉这一次再重发（issue #29）。
         //
         // 判据都来自上游自己的字段：`queue.isQueued === true`、申报了正的等待
-        // 时长，且该值 ≤ `queueWaitMaxMs`。
+        // 时长，且**上游不是整体拒服务**（issue #30）。
         //
-        // ## `serviceAvailable: false` 也要等（2026-12 修订，推翻了 issue #30 的闸门）
+        // ## `serviceAvailable: false` 为什么**不**等（2026-12 二次修正）
         //
-        // issue #30 当初的判断是「`serviceAvailable: false` 时队列里一个人都没有，
-        // 那 30 秒只是下次探活的最早时间，等它不会让请求前进一步」，于是设了一道
-        // `!upstreamUnavailableOf(error.queue)` 的闸门，不等、直接失败。
+        // 曾经（同一个 2026-12）我推翻过这道闸门，理由是「同一个 PAT、同一个模型
+        // 在几十秒后又能正常作答，所以那 30 秒是上游会放行的最早时刻」。那个
+        // 推理**不成立** —— 它只证明了「上游会恢复」，没证明「**单次请求**等 30 秒
+        // 有效」。区别很实在：
         //
-        // **2026-12 实测推翻了它**（付费账号、CN 区、`mmodel_latest`）：上游回的
-        // 是
+        //   · `serviceAvailable: true`  ⇒ 排队中，线路会放行 ⇒ 等是有意义的
+        //   · `serviceAvailable: false` ⇒ `queueCount: 0`，这条线路**没有容量**
+        //     ⇒ 那 30 秒是「下次探活的最早时间」，不是「轮到你」的时刻
         //
-        //   {"code":"10605","message":"{\"isQueued\":true,\"modelKey\":\"mmodel_latest\",
-        //    \"queueCount\":0,\"queueType\":\"p2\",\"retryAfterSeconds\":30,
-        //    \"serviceAvailable\":false,\"subCode\":\"RESOURCE_LIMIT\",\"waitTime\":30}"}
+        // 而 `queueWaited` 是**请求内**局部变量，宿主每次重试都是**新请求** ——
+        // 所以一旦在这里等，一条用户请求会被放大成「宿主重试次数 × 30 秒」。
+        // 实测代价：宿主 5 次重试 = 150 秒以上的白等，最后仍然失败（用户只看到
+        // 一个 490ms 的倒计时和一条 429）。
         //
-        // 而**同一个 PAT、同一个模型**在几十秒后又能正常作答 —— 那 30 秒确实是
-        // 「上游会放行」的最早时刻，不是白等。上游 provider 的对照表写得更直接：
-        // `serviceAvailable:false` ⇒ "this lane has nothing to serve" ⇒
-        // **honour Retry-After once, then stop and name the lane**（等一次，然后停下
-        // 并点名这条线路）。同族的 `dsh-connect-workbuddy` 对这一档也是「等一次」。
+        // 上游 provider 的对照表说 `serviceAvailable:false` 要
+        // "honour Retry-After once, then stop and name the lane" —— 那个 once 是
+        // **这条线路**一次，不是「宿主每一轮各一次」。插件的等只是**额外一层**，
+        // 宿主自己的 429 阶梯（490ms 起）本来就是干这件事的，重叠起来只有坏处。
         //
-        // 「每轮都白等一次」的担心（`queueWaited` 是请求内局部变量，宿主每次重试都是
-        // 新请求）说的是**无限**放大；改成「等一次、仍失败就交回宿主」之后，
-        // **一次用户请求最多白等一次** —— 正是上游建议的形状。
-        //
-        // 「用户已达上限、怎么等都没用」那一档不由 `serviceAvailable` 区分：上游在
-        // 那时会回**别的 `subCode`**（workbuddy 侧对应 `6022 user_limit`），那种情况
-        // 上游**不会**给 `isQueued:true`，所以这里的判据仍成立。
+        // 判据与「要不要换号」共用同一个纯函数（`upstreamUnavailableOf`），免得
+        // 两处对同一个字段给出相反的解读（#30 指出的不一致）。字段缺席时照旧等
+        // —— 不推断。
         //
         // 三道闸门保证不会把请求变成永远不返回：
         // ① 每个请求只等一次（`queueWaited`）；② 申报值必须 ≤ 上限；
@@ -830,6 +828,7 @@ export function createQoderShim(options: QoderShimOptions): QoderShim {
           !queueWaited
           && isQoderUpstreamError(error)
           && error.queue?.isQueued === true
+          && !upstreamUnavailableOf(error.queue)
           && queueWaitMaxMs > 0
           && error.retryAfterMs !== undefined
           && error.retryAfterMs > 0

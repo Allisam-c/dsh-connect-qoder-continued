@@ -229,34 +229,45 @@ code 会绕一圈回来：
 `tests/index.spec.ts` 新增一条钉住这个不变式 —— kind 变了而池的判定没变，是两处
 独立的事实，不是巧合。
 
-#### 缺陷 4：整体限流时**不**等，于是那 30 秒白等（issue #30 的闸门被推翻）
+#### 缺陷 4（**已撤回**）：那 30 秒到底该不该等
 
-issue #30 当初的判断是：「`serviceAvailable:false` 时队列里一个人都没有，那 30 秒
-只是下次探活的最早时间，等它不会让请求前进一步」，于是设了一道
-`!upstreamUnavailableOf(error.queue)` 的闸门 —— 不等、直接失败。
+这一节记录一次**走到一半又退回来**的判断，因为退回来的理由比当初走进去的理由更能
+说明这件事。
 
-**2026-12 的实测推翻了它。** 那条诊断记录是 `serviceAvailable:false` +
-`queueCount:0` + `retryAfterSeconds:30`，而**同一个 PAT、同一个模型**在几十秒后
-又能正常作答（直连 15 个模型全通，`dfmodel` 也在内）—— 那 30 秒确实是「上游会放行」
-的最早时刻，不是白等。
+**最初的判断（issue #30）**：`serviceAvailable:false` 时队列里一个人都没有，那 30 秒
+只是下次探活的最早时间，等它不会让请求前进一步 —— 于是设了一道
+`!upstreamUnavailableOf(error.queue)` 的闸门，不等、直接失败。
 
-上游 provider 的对照表写得更直接：`serviceAvailable:false` ⇒ "this lane has
-nothing to serve" ⇒ **honour Retry-After once, then stop and name the lane**
-（等一次，然后停下并点名这条线路）。同族的 `dsh-connect-workbuddy` 对这一档也是
-「等一次」。
+**中途推翻它**：诊断记录显示同一个 PAT、同一个模型在几十秒后又能正常作答，于是
+认定「那 30 秒是上游会放行的时间」，去掉了闸门，改成一律等一次。
 
-**改法**：去掉那道闸门 —— `isQueued:true` 时**一律**按申报时长等一次。
+**最终又撤回**（2026-12-09，用户实测）：`serviceAvailable:false` 时**等 30 秒是错的**。
 
-「每轮都白等一次」的担心（`queueWaited` 是请求内局部变量，宿主每次重试都是新请求）
-说的是**无限**放大；改成「等一次、仍失败就交回宿主」之后，**一次用户请求最多白等
-一次** —— 正是上游建议的形状。
+那段推理的漏洞在于：它只证明了「**上游会**恢复」，没证明「**单次请求**等 30 秒
+有效」。区别很实在 ——
 
-「用户已达上限、怎么等都没用」那一档不由 `serviceAvailable` 区分：上游在那种情况
-会回**别的 `subCode`**（workbuddy 侧对应 `6022 user_limit`），而那种信封**不会**给
-`isQueued:true` —— 所以这条判据仍然成立。
+| 上游说 | 含义 | 等有意义吗 |
+| --- | --- | --- |
+| `serviceAvailable: true` | 排队中，线路会放行 | **有**（等的是「轮到你」） |
+| `serviceAvailable: false` + `queueCount: 0` | 这条线路**没有容量** | **没有**（那 30 秒是「下次探活」，不是「轮到你」） |
+
+而 `queueWaited` 是**请求内**局部变量，宿主每次重试都是**新请求** —— 所以一旦在
+这一档等，一条用户请求会被放大成「宿主重试次数 × 30 秒」。用户实测的代价：宿主 5 次
+重试 = **150 秒以上的白等，最后仍然失败**，界面上只看到一个 490ms 的倒计时和一条 429。
+
+上游 provider 对照表里那句 "honour Retry-After **once**, then stop and name the
+lane" 的 `once` 指的是**这条线路**一次，不是「宿主每一轮各一次」。插件的等待只是
+**额外一层**：宿主自己的 429 阶梯（490ms 起、指数退避）本来就是干这件事的，叠在
+一起只有坏处。
+
+**最终改法**：**恢复**那道闸门 —— `serviceAvailable:false` 时不等，立刻交回宿主，
+让宿主的 429 阶梯接手。而 `serviceAvailable:true`（真的在队里）照旧等一次。
 
 **池的判定不变**（`unavailable` / `queued` 那两档照旧）—— 变的只是**请求路径等不
 等**。
+
+> 教训记在这里：**「过一会儿能成功」不等于「等这么一会儿能成功」**。前者是上游的
+> 恢复能力，后者要靠「等待窗口内真的能拿到」来证明 —— 而这一档实测证明不了。
 
 ### 变更：版本号重置为 1.0.0
 
@@ -294,7 +305,7 @@ nothing to serve" ⇒ **honour Retry-After once, then stop and name the lane**
 ### 验证
 
 - `pnpm run typecheck` 全绿（`tsconfig.json` + `tsconfig.client.json`）。
-- `pnpm run test` 全绿：**1526 例通过 / 18 跳过**（68 个 spec 文件）。
+- `pnpm run test` 全绿：**1527 例通过 / 18 跳过**（68 个 spec 文件）。
 - `pnpm run build` 通过（`lib/index.js` ESM 290.58 kB + `lib/client.js` CJS 503.93 kB）。
 - `pnpm exec vitest run tests/privacy.spec.ts` 全绿（27 例），**在 build 之后**跑的 ——
   护栏要扫 `lib/`，因为它随 npm 包发布，源码注释会原样进去。
