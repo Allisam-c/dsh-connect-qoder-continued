@@ -78,7 +78,11 @@ export function createChatBodyTemplate(): QoderChatTemplate {
     session_id: '',
     source: 1,
     version: '3',
-    aliyun_user_type: 'personal_standard',
+    // 空串 = 「不填」，与官方客户端一致（`aliyun_user_type: ""`）。这个值由
+    // `applyModelKey` 用上游 jobToken 的 `plan`/`userType` 覆盖 —— 上游没给就
+    // 保持空串，**不要**在这里写 `personal_standard`：那是替用户申报一个他
+    // 可能没有的套餐档位（2026-12 实测：jobToken 只回 `plan`，不回 `userType`）。
+    aliyun_user_type: '',
     session_type: 'qodercli',
     agent_id: 'agent_common',
     task_id: 'common',

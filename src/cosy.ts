@@ -188,7 +188,9 @@ export function identityFromJobToken(jt: Record<string, unknown>): CosyAuthIdent
     yx_uid: '',
     organization_id: '',
     organization_name: '',
-    user_type: String(jt.userType ?? 'personal_standard'),
+    // 上游没给就留空（`userTypeOf` 已经处理好 `plan` 与 `userType` 的先后）。
+    // 不要回退成 `personal_standard`：那是替用户申报一个他可能没有的档位。
+    user_type: String(jt.userType ?? ''),
     security_oauth_token: String(jt.securityOauthToken ?? ''),
     refresh_token: String(jt.refreshToken ?? ''),
   }

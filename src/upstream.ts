@@ -340,7 +340,45 @@ export interface QoderJobToken {
   expireTime: number
   securityOauthToken: string
   refreshToken: string
+  /**
+   * 套餐等级。**空串表示上游没给**（不要填一个猜的值 —— 见 {@link userTypeOf}）。
+   *
+   * 这个值的两个消费点都会把它发给上游：`messages.ts` 的 `aliyun_user_type`
+   * 与 `cosy.ts` 的 `user_type`。填错等于替用户向上游**申报了他没有的套餐**。
+   */
   userType: string
+}
+
+/**
+ * 从 jobToken 响应里取套餐等级。
+ *
+ * ## 为什么不能默认成 `personal_standard`（2026-12 实测）
+ *
+ * 实拍 `GET /algo/api/v3/user/jobToken`（付费账号、CN 区）：
+ *
+ * ```json
+ * {"id":"…","name":"…","quota":0,"whitelistStatus":"PASS",
+ *  "plan":"PLAN_TIER_PRO","securityOauthToken":"jt-…","expireTime":…}
+ * ```
+ *
+ * **响应里没有 `userType` 这个键**，套餐写在 `plan` 里。旧代码写的是
+ * `String(data.userType ?? 'personal_standard')` ⇒ 每个请求都上报成**标准版**，
+ * 对一个 `PLAN_TIER_PRO` 的账号是错的。
+ *
+ * ## 为什么也不拿 `plan` 去反推 `personal_*`
+ *
+ * 官方客户端（`@qoder-ai/qoder-cn-agent-sdk` 的 chat 请求体）对同一个字段的处理是
+ * `aliyun_user_type: ""` —— **根本不填**。`PLAN_TIER_PRO → personal_professional`
+ * 这种映射是我们编的，上游从没承诺过；编错的代价是**限流**，而编对的好处是零
+ * （空串照常工作，实测三组取值都通）。
+ *
+ * 所以：**上游给了什么就用什么，没给就留空**。取 `userType` 优先（老响应形态），
+ * 其次 `plan`，都没有就是 `''`。
+ */
+export function userTypeOf(data: Record<string, unknown>): string {
+  if (typeof data.userType === 'string' && data.userType !== '') return data.userType
+  if (typeof data.plan === 'string' && data.plan !== '') return data.plan
+  return ''
 }
 
 /** 模型目录条目（服务端 snake_case 原样透传 + 常用字段解析）。 */
@@ -609,7 +647,7 @@ export class QoderUpstreamClient {
       expireTime: Number(data.expireTime ?? 0),
       securityOauthToken: String(data.securityOauthToken ?? ''),
       refreshToken: String(data.refreshToken ?? ''),
-      userType: String(data.userType ?? 'personal_standard'),
+      userType: userTypeOf(data),
     }
     if (!jobToken.id && !jobToken.securityOauthToken) {
       throw new QoderUpstreamError('auth', `jobToken 交换响应缺少身份字段: ${truncate(text, 200)}`, resp.status)

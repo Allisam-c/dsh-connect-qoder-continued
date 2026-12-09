@@ -15,6 +15,7 @@ import {
   retryAfterMsOfHeader,
   isQoderUpstreamError,
   upstreamUnavailableOf,
+  userTypeOf,
   QoderUpstreamError,
   QoderUpstreamClient,
   QODER_REGIONS,
@@ -130,6 +131,45 @@ describe('jobTokenBody', () => {
     expect(inner.personalToken).toBe('')
     expect(inner.refreshToken).toBe('drt-refresh-1')
     expect(inner.needRefresh).toBe(true)
+  })
+})
+
+// ==========================================================================
+// 套餐等级：上游给的是 `plan`，不是 `userType`（2026-12 实测）
+//
+// 实拍 `GET /algo/api/v3/user/jobToken` 的响应（付费账号、CN 区）：
+//
+//   {"id":"…","name":"…","quota":0,"whitelistStatus":"PASS",
+//    "plan":"PLAN_TIER_PRO","securityOauthToken":"jt-…",…}
+//
+// **没有 `userType` 字段**。旧代码写 `String(data.userType ?? 'personal_standard')`
+// ⇒ 每个请求都把套餐上报成**标准版**。而这个值会进两处：
+//
+//   · `messages.ts` 的 `aliyun_user_type`（随每个 chat 请求发给上游）
+//   · `cosy.ts` 的 `user_type`（COSY 会话身份）
+//
+// 官方客户端（`@qoder-ai/qoder-cn-agent-sdk`）对同一个字段的处理是
+// `aliyun_user_type: ""` —— **根本不填**。所以本插件既不该猜 `personal_standard`，
+// 也不该拿 `plan` 去反推一个"看起来对"的字符串：**上游给了什么就用什么，没给就
+// 不填**。见 `userTypeOf()`。
+// ==========================================================================
+describe('套餐等级取上游真实字段（2026-12）', () => {
+  it('上游给 plan 时照抄 plan，不猜 personal_standard', () => {
+    expect(userTypeOf({ plan: 'PLAN_TIER_PRO' })).toBe('PLAN_TIER_PRO')
+  })
+
+  it('上游给 userType 时用它（老响应形态仍然兼容）', () => {
+    expect(userTypeOf({ plan: 'PLAN_TIER_PRO', userType: 'personal_professional' })).toBe('personal_professional')
+  })
+
+  it('两个字段都没有时返回空串 —— 交给调用方决定，不落成 personal_standard', () => {
+    // 空串 = 「不填」。这是官方 SDK 对 aliyun_user_type 的做法；
+    // 猜一个具体档位等于替用户向上游申报了他没有的套餐。
+    expect(userTypeOf({})).toBe('')
+  })
+
+  it('非字符串取值一律当没有', () => {
+    expect(userTypeOf({ plan: 42, userType: null })).toBe('')
   })
 })
 
