@@ -1,17 +1,18 @@
 name: Release
 
-# 发布链：推 `v*` tag（或手动触发）→ CI 通过 OIDC Trusted Publisher 把
-# package.json 里的版本送进 npm 暂存区。CI 不持有任何长期 token，也不需要
-# 在本机跑 `npm publish`；真正对外可见要维护者批准（`npm stage approve`，2FA）。
+# 发布链：推 `v*` tag（或手动触发）→ CI 通过 OIDC Trusted Publisher 直接
+# `npm publish`。CI 不持有长期 token，也不需要本机发布或 2FA 审批：推完 tag
+# 即上线。
 #
 # 前置（一次性，只能在 npmjs.com 上配）：
 #   包设置 → Trusted Publisher → GitHub Actions
 #   用户 Allisam-c / 仓库 dsh-connect-qoder-continued / 工作流 release.yml
-#   Allowed actions：`npm stage publish` 默认放行；要「推 tag 即上线」再勾 `npm publish`。
+#   Allowed actions：勾上 `npm publish`（`npm stage publish` 本来就默认放行）。
+#   Environment name 留空；Publishing access 保持默认即可——OIDC 发布不受
+#   「发布需要 2FA」约束，那一条只管 token 发布。
 #
-# 为什么默认走暂存：npm 对新建的 trusted publisher 默认只允许暂存发布；暂存把
-# 「CI 能打包」与「人批准上线」分开，多一道闸门。要换成直接发布时，只需把最后
-# 一步改成 `npm publish`，并在 npmjs.com 勾上对应权限。
+# 注意：版本号必须递增。对已存在的版本（比如 1.0.0）重跑会 409，
+# 新版本要先改 package.json，再推新的 tag。
 
 on:
   push:
@@ -25,7 +26,7 @@ permissions:
   id-token: write
 
 jobs:
-  stage:
+  publish:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -45,8 +46,8 @@ jobs:
           # 发布构建不复用缓存，避免把被污染的依赖带进 tarball。
           package-manager-cache: false
 
-      # Node 24 自带的 npm 未必有 `stage` 子命令（需要 >= 11.15）。
-      - name: Ensure npm supports staged publishing
+      # Node 24 自带的 npm 未必支持 trusted publishing（需要 >= 11.5.1）。
+      - name: Ensure npm supports trusted publishing
         run: npm install -g npm@12
 
       - name: Install dependencies
@@ -65,5 +66,5 @@ jobs:
           fi
 
       # prepack 会跑 `npm run build`，与本地 `pnpm run build` 同源。
-      - name: Stage package on npm
-        run: npm stage publish
+      - name: Publish package to npm
+        run: npm publish
