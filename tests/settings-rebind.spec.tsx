@@ -195,14 +195,14 @@ describe('真实 apply() 的 settings 命名空间绑定', () => {
     // 宿主 `describe()` 返回的 ns 就是 Loader entry id，且**精确匹配**。
     const stub = formsStub({ mirrorLandsLater: true })
     const { injected } = mount(stub.forms)
-    stub.land(['include:dsh-connect-qoder'])
+    stub.land(['include:dsh-connect-qoder-continued'])
 
     const cardProps = injected
       .filter(e => e.slot === 'settings.section')
       .map(e => e.props())
       .at(-1)
     // 绑到 include: 那个才算绑对；绑到裸名（宿主不服务）就是 #46 的原始症状。
-    expect((cardProps?.settingsScope as any)?.__form).toBe('include:dsh-connect-qoder')
+    expect((cardProps?.settingsScope as any)?.__form).toBe('include:dsh-connect-qoder-continued')
   })
 
   it('宿主从不服务本命名空间时，settingsScope 必须是 undefined（只读降级），不是猜出来的 form', () => {
@@ -227,33 +227,33 @@ describe('真实 apply() 的 settings 命名空间绑定', () => {
     // **不止数条数**：1.18.0 把插件页那两格卡片换成了「设置页 + 导航图标」，
     // 条数恰好还是 5 —— 只数条数的话这次换血完全看不出来。所以逐格点名。
     expect(live()).toEqual(expect.arrayContaining([
-      'settings.section#dsh-connect-qoder',
-      'settings.section.icon#dsh-connect-qoder',
-      'conversation.input.right#dsh-connect-qoder-composer-credits',
-      'conversation.composer.dock#dsh-connect-qoder-stats-credits',
+      'settings.section#dsh-connect-qoder-continued',
+      'settings.section.icon#dsh-connect-qoder-continued',
+      'conversation.input.right#dsh-connect-qoder-continued-composer-credits',
+      'conversation.composer.dock#dsh-connect-qoder-continued-stats-credits',
     ]))
     // 插件市场那两个卡片槽必须已经消失：同一份配置不该有两个编辑入口。
     expect(live().some(cell => cell.startsWith('plugins.'))).toBe(false)
   })
 
   it('重绑是先 dispose 再注册：同 key 同优先级不会撞「already has an entry」', () => {
-    const stub = formsStub({ served: ['dsh-connect-qoder'] })
+    const stub = formsStub({ served: ['dsh-connect-qoder-continued'] })
     const { live } = mount(stub.forms)
     expect(live()).toHaveLength(5)
     // 命名空间答案变化 → 重绑。若顺序反了（先注册再 dispose），这里就抛。
-    expect(() => stub.land(['include:dsh-connect-qoder'])).not.toThrow()
+    expect(() => stub.land(['include:dsh-connect-qoder-continued'])).not.toThrow()
     expect(live()).toHaveLength(5)
   })
 
   it('旧宿主（无 whileServed）回退成单次绑定 + 单次注册', () => {
     const legacy = {
-      describe: () => ({ getSnapshot: () => ({ view: { namespaces: [{ ns: 'dsh-connect-qoder' }] } }) }),
+      describe: () => ({ getSnapshot: () => ({ view: { namespaces: [{ ns: 'dsh-connect-qoder-continued' }] } }) }),
       get: (ns: string) => ({ __form: ns, status: 'ready' }),
     }
     const { injected, live } = mount(legacy)
     expect(live()).toHaveLength(5)
     const cardProps = injected.filter(e => e.slot === 'settings.section').map(e => e.props()).at(-1)
-    expect((cardProps?.settingsScope as any)?.__form).toBe('dsh-connect-qoder')
+    expect((cardProps?.settingsScope as any)?.__form).toBe('dsh-connect-qoder-continued')
   })
 
   it('无 settings 面（configForms 缺席）时卡片仍注册，且只读', () => {
@@ -271,29 +271,29 @@ describe('真实 apply() 的 settings 命名空间绑定', () => {
     // dispose（泄漏）；② 每次重绑都撞宿主「already has an entry」并被那个只打
     // 日志的 try/catch 吞掉，于是 composer 读数**永远停在第一代闭包**里，
     // settingsScope 换绑了它也看不见。
-    const stub = formsStub({ served: ['dsh-connect-qoder'] })
+    const stub = formsStub({ served: ['dsh-connect-qoder-continued'] })
     const { live, propsOf } = mount(stub.forms)
     expect(live()).toHaveLength(5)
 
     stub.land([])                            // 宿主停止服务 → whileServed 拆除注册
     expect(live()).toHaveLength(0)
 
-    stub.land(['include:dsh-connect-qoder'])  // 换个拼写再服务 → 边缘触发重绑
+    stub.land(['include:dsh-connect-qoder-continued'])  // 换个拼写再服务 → 边缘触发重绑
     expect(live()).toHaveLength(5)
 
     // 四个槽位当前在册的那一代，都得读到**新**命名空间的 form。
     const cells = [
-      'settings.section#dsh-connect-qoder',
-      'settings.section.icon#dsh-connect-qoder',
-      'conversation.input.right#dsh-connect-qoder-composer-credits',
-      'conversation.composer.dock#dsh-connect-qoder-stats-credits',
+      'settings.section#dsh-connect-qoder-continued',
+      'settings.section.icon#dsh-connect-qoder-continued',
+      'conversation.input.right#dsh-connect-qoder-continued-composer-credits',
+      'conversation.composer.dock#dsh-connect-qoder-continued-stats-credits',
     ]
     for (const cell of cells) {
       const props = propsOf(cell)
       // 图标那格没有我们自己的 inject 面（外壳直接喂 `{ size, active }`），
       // 只要求它在册；其余每一格都必须读到**新**命名空间的 form。
       if (props === undefined) continue
-      expect((props.settingsScope as any)?.__form, cell).toBe('include:dsh-connect-qoder')
+      expect((props.settingsScope as any)?.__form, cell).toBe('include:dsh-connect-qoder-continued')
     }
   })
 
@@ -305,7 +305,7 @@ describe('真实 apply() 的 settings 命名空间绑定', () => {
     // `[actions, definition, scopeBinding]`），注册对象不变就不会重算。
     //
     // 所以断言的是**注册那一刻求值出来的 props**（`first`），不是事后再取一次。
-    const stub = formsStub({ served: ['dsh-connect-qoder'] })
+    const stub = formsStub({ served: ['dsh-connect-qoder-continued'] })
     const { injected } = mount(stub.forms)
     const first = injected.filter(e => e.slot === 'conversation.input.right').at(0)
     expect(first).toBeDefined()
@@ -324,7 +324,7 @@ describe('真实 apply() 的 settings 命名空间绑定', () => {
     const opened: string[] = []
     let selected = 0
     try {
-      const stub = formsStub({ served: ['dsh-connect-qoder'] })
+      const stub = formsStub({ served: ['dsh-connect-qoder-continued'] })
       const { injected } = mount(stub.forms, { openBundle: name => { opened.push(name) } })
       const composerProps = injected
         .filter(e => e.slot === 'conversation.input.right')
@@ -362,7 +362,7 @@ describe('真实 apply() 的 settings 命名空间绑定', () => {
     vi.useFakeTimers()
     const opened: string[] = []
     try {
-      const stub = formsStub({ served: ['dsh-connect-qoder'] })
+      const stub = formsStub({ served: ['dsh-connect-qoder-continued'] })
       const { injected } = mount(stub.forms, { openBundle: name => { opened.push(name) } })
       const composerProps = injected
         .filter(e => e.slot === 'conversation.input.right')
@@ -379,7 +379,7 @@ describe('真实 apply() 的 settings 命名空间绑定', () => {
       composerProps.openSettings()
       vi.runAllTimers()
       // 重试全部用尽 ⇒ 退路接管，且收的是 npm 包名（插件市场按包名索引 bundle 行）。
-      expect(opened).toEqual(['@dmh2002/dsh-connect-qoder'])
+      expect(opened).toEqual(['dsh-connect-qoder-continued'])
     } finally {
       vi.useRealTimers()
       document.body.innerHTML = ''
@@ -396,7 +396,7 @@ describe('真实 apply() 的 settings 命名空间绑定', () => {
     vi.useFakeTimers()
     const opened: string[] = []
     try {
-      const stub = formsStub({ served: ['dsh-connect-qoder'] })
+      const stub = formsStub({ served: ['dsh-connect-qoder-continued'] })
       const late = mountDeferred(stub.forms)
       const props = () => late.injected
         .filter(e => e.slot === 'conversation.input.right')
@@ -409,7 +409,7 @@ describe('真实 apply() 的 settings 命名空间绑定', () => {
       // 没有设置面板 → 跳转无从下手 → 退路现查到刚挂上来的服务。
       props()!.openSettings()
       vi.runAllTimers()
-      expect(opened).toEqual(['@dmh2002/dsh-connect-qoder'])
+      expect(opened).toEqual(['dsh-connect-qoder-continued'])
     } finally {
       vi.useRealTimers()
       document.body.innerHTML = ''
@@ -420,17 +420,17 @@ describe('真实 apply() 的 settings 命名空间绑定', () => {
     // 上一条断言「五条都在册」；这一条断言「过程中没有静默失败」。两者要分开：
     // 注册失败被 try/catch 降级成 console.error 时，槽位数可能仍然凑够（旧一代
     // 没被 dispose 掉，还挂在账本上），只有这条能看出差别。
-    const stub = formsStub({ served: ['dsh-connect-qoder'] })
+    const stub = formsStub({ served: ['dsh-connect-qoder-continued'] })
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     mount(stub.forms)
-    stub.land(['include:dsh-connect-qoder'])
+    stub.land(['include:dsh-connect-qoder-continued'])
     const failures = errorSpy.mock.calls.map(call => String(call[1] ?? call[0]))
     errorSpy.mockRestore()
     expect(failures).toEqual([])
   })
 
   it('模型选择器标签的 priority 必须排在 workbuddy（-100）之前，否则它的徽标整个不显示', () => {
-    const stub = formsStub({ served: ['dsh-connect-qoder'] })
+    const stub = formsStub({ served: ['dsh-connect-qoder-continued'] })
     const { injected } = mount(stub.forms)
     const label = injected.filter(e => e.slot === 'conversation.input.model.label').at(-1)
     expect(label).toBeDefined()
@@ -454,7 +454,7 @@ describe('真实 apply() 的 settings 命名空间绑定', () => {
   })
 
   it('单个槽位注册失败不拖垮其余槽位（每槽各自 try/catch）', () => {
-    const stub = formsStub({ served: ['dsh-connect-qoder'] })
+    const stub = formsStub({ served: ['dsh-connect-qoder-continued'] })
     const slots = slotsStub()
     const failing = {
       ...slots.slots,
@@ -489,8 +489,8 @@ describe('积分读数的座位（同步自 trae issue #71）', () => {
     const { live } = mount(undefined)
 
     // 两个读数座位都在册，且「输入框工具栏」那一档落在 input.right。
-    expect(live()).toContain('conversation.input.right#dsh-connect-qoder-composer-credits')
-    expect(live()).toContain('conversation.composer.dock#dsh-connect-qoder-stats-credits')
+    expect(live()).toContain('conversation.input.right#dsh-connect-qoder-continued-composer-credits')
+    expect(live()).toContain('conversation.composer.dock#dsh-connect-qoder-continued-stats-credits')
 
     // 反向：不得再注册到 input.left。只断言「right 存在」是不够的——
     // 若两处都注册，右侧那个会覆盖左侧、症状被掩盖。

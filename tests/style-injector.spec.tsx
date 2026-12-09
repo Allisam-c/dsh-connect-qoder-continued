@@ -14,6 +14,13 @@
  * （同族的 `dsh-connect-workbuddy` 没这个毛病，纯粹因为它的包名恰好等于它的
  * entry id，两件事碰巧是同一个字符串。）
  *
+ * ⚠️ **续维护分支的形状变了**：本分支的包名是**无作用域**的
+ * `dsh-connect-qoder-continued`，entry id 也是同一个字符串 —— 于是
+ * 「包名 ≠ entry id」这条前提在本分支**不成立**（与同族 workbuddy 同形）。
+ * 但**要认领样式表的仍然是包名**（宿主按 `resolveMeta` → `packageName` 建键），
+ * 所以下面第一条用例把「样式归属 = 包名」这条**真正的不变式**单独钉住：
+ * 它与包名带不带 scope 无关，只与「宿主按包名认领」有关。
+ *
  * 第二件事更隐蔽：**样式表只「缺失时才追加」**。宿主重建 bundle 会重新 import
  * 本模块，于是这段顶层代码再跑一遍 —— 而浏览器里那张表**已经存在**，于是新样式
  * 永远进不去。症状是「代码更新了、样式没更新」：设置按钮按新 CSS 应该是品牌色
@@ -46,24 +53,24 @@ describe('样式表的所有权', () => {
   it('data-plugin 用的是 npm 包名，宿主才认得出来（清样式时能删掉）', () => {
     // 宿主按包名删样式表。写 entry id 的话，宿主永远找不到自己的东西。
     expect(PLUGIN_STYLE_OWNER).toBe(QODER_PACKAGE_NAME)
-    expect(PLUGIN_STYLE_OWNER).toBe('@dmh2002/dsh-connect-qoder')
-    // Loader entry id 是**另一个**标识符（配置命名空间与 /plugins 路由用它）。
+    expect(PLUGIN_STYLE_OWNER).toBe('dsh-connect-qoder-continued')
+    // 停更版的标识是**另一个**字符串 —— 本分支不得写它（两版并存的前提）。
     expect(PLUGIN_STYLE_OWNER).not.toBe('dsh-connect-qoder')
   })
 
   it('注入后宿主按包名就能把它清掉', () => {
-    installPluginStyle('dsh-connect-qoder/client.css', '.a{color:red}')
-    const sheet = document.querySelector('style[data-plugin-css="dsh-connect-qoder/client.css"]')
+    installPluginStyle('dsh-connect-qoder-continued/client.css', '.a{color:red}')
+    const sheet = document.querySelector('style[data-plugin-css="dsh-connect-qoder-continued/client.css"]')
     expect(sheet).not.toBeNull()
     expect(sheet!.getAttribute('data-plugin')).toBe(QODER_PACKAGE_NAME)
     // 宿主的动作：按包名删。
     removeOwnedStyles(QODER_PACKAGE_NAME)
-    expect(document.querySelector('style[data-plugin-css="dsh-connect-qoder/client.css"]')).toBeNull()
+    expect(document.querySelector('style[data-plugin-css="dsh-connect-qoder-continued/client.css"]')).toBeNull()
   })
 
   it('注入两张表时，两张都归宿主管', () => {
-    installPluginStyle('dsh-connect-qoder/client.css', '.a{color:red}')
-    installPluginStyle('dsh-connect-qoder/composer-credits.css', '.b{color:blue}')
+    installPluginStyle('dsh-connect-qoder-continued/client.css', '.a{color:red}')
+    installPluginStyle('dsh-connect-qoder-continued/composer-credits.css', '.b{color:blue}')
     expect(document.querySelectorAll(`style[data-plugin="${QODER_PACKAGE_NAME}"]`)).toHaveLength(2)
     removeOwnedStyles(QODER_PACKAGE_NAME)
     expect(document.querySelectorAll('style[data-plugin]')).toHaveLength(0)
@@ -72,9 +79,9 @@ describe('样式表的所有权', () => {
 
 describe('样式表会被就地刷新（而不是只追加一次）', () => {
   it('同一张表再次注入时更新内容，而不是留下第一版', () => {
-    installPluginStyle('dsh-connect-qoder/composer-credits.css', '.pill{background:red}')
-    installPluginStyle('dsh-connect-qoder/composer-credits.css', '.pill{background:blue}')
-    const sheets = document.querySelectorAll<HTMLStyleElement>('style[data-plugin-css="dsh-connect-qoder/composer-credits.css"]')
+    installPluginStyle('dsh-connect-qoder-continued/composer-credits.css', '.pill{background:red}')
+    installPluginStyle('dsh-connect-qoder-continued/composer-credits.css', '.pill{background:blue}')
+    const sheets = document.querySelectorAll<HTMLStyleElement>('style[data-plugin-css="dsh-connect-qoder-continued/composer-credits.css"]')
     // 只有一张表（不能追加出第二张）。
     expect(sheets).toHaveLength(1)
     // 内容是**新版**。
@@ -83,17 +90,17 @@ describe('样式表会被就地刷新（而不是只追加一次）', () => {
   })
 
   it('一张被旧版本注入的表（entry id 打标）也会被认领回包名并刷新', () => {
-    // 模拟「页面在旧版本下已经加载过」：表存在，但打标用的是 entry id。
+    // 模拟「页面在旧版本下已经加载过」：表存在，但打标用的是上游那个 entry id。
     const stale = document.createElement('style')
     stale.dataset.plugin = 'dsh-connect-qoder'
-    stale.dataset.pluginCss = 'dsh-connect-qoder/composer-credits.css'
+    stale.dataset.pluginCss = 'dsh-connect-qoder-continued/composer-credits.css'
     stale.textContent = '.pill{background:red}'
     document.head.appendChild(stale)
 
-    installPluginStyle('dsh-connect-qoder/composer-credits.css', '.pill{background:blue}')
+    installPluginStyle('dsh-connect-qoder-continued/composer-credits.css', '.pill{background:blue}')
 
-    expect(document.querySelectorAll('style[data-plugin-css="dsh-connect-qoder/composer-credits.css"]')).toHaveLength(1)
-    const sheet = document.querySelector<HTMLStyleElement>('style[data-plugin-css="dsh-connect-qoder/composer-credits.css"]')!
+    expect(document.querySelectorAll('style[data-plugin-css="dsh-connect-qoder-continued/composer-credits.css"]')).toHaveLength(1)
+    const sheet = document.querySelector<HTMLStyleElement>('style[data-plugin-css="dsh-connect-qoder-continued/composer-credits.css"]')!
     expect(sheet.textContent).toContain('blue')
     // 打标被纠正成包名：宿主下一次重建时才能删掉它。
     expect(sheet.getAttribute('data-plugin')).toBe(QODER_PACKAGE_NAME)

@@ -26,7 +26,12 @@ const PACKAGE = JSON.parse(
  *
  * The Loader entry id (`cordis.patch.yml`'s `id:`) is a DIFFERENT, deliberately
  * stable identifier: it backs the settings namespace and the `/plugins/<id>/…`
- * routes, and is not this value.
+ * routes.
+ *
+ * ⚠️ **续维护分支**：本分支的包名与 entry id **恰好相同**
+ * （`dsh-connect-qoder-continued`，无作用域）—— 与同族 `dsh-connect-workbuddy`
+ * 同形。所以这里不再有「两者必须不同」这条约束；真正的不变式只有一条：
+ * **PLUGIN_ID === package.json 的 `name`**（下面第一条用例钉的就是它）。
  */
 export const PLUGIN_ID = PACKAGE.name
 

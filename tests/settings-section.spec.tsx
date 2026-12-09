@@ -80,7 +80,7 @@ describe('QoderCard 的设置页形态（surface: section）', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
-      if (url.includes('/plugins/dsh-connect-qoder/usage')) {
+      if (url.includes('/plugins/dsh-connect-qoder-continued/usage')) {
         const region = new URL(url, 'http://localhost').searchParams.get('region') ?? 'cn'
         return { ok: true, status: 200, json: async () => usageDoc(region) } as Response
       }

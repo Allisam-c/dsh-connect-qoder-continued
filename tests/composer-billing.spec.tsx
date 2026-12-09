@@ -352,23 +352,23 @@ describe('composer 面板的专属积分列（issue #38）', () => {
         {
           id: 'a', accountName: 'acct-a', selected: true, current: true, credits: 100,
           dedicated: [
-            { id: 'p1', title: { zh: 'SOTA 专属积分', en: 'SOTA Exclusive Credits' }, remaining: 1960 },
-            { id: 'p2', title: { zh: '极致专属积分', en: 'Ultimate Exclusive Credits' }, remaining: 500 },
+            { id: 'p1', title: { zh: 'SOTA 专属积分', en: 'SOTA Exclusive Credits' }, remaining: 1888 },
+            { id: 'p2', title: { zh: '极致专属积分', en: 'Ultimate Exclusive Credits' }, remaining: 88 },
           ],
         },
       ],
       doc: { ...takenOverDoc(undefined), accountId: 'a', accountName: 'acct-a', credits: { total: 100 } },
     })
-    // 2,460 不对应任何能花出去的额度：SOTA 只能用 1,960，极致只能用 500，
+    // 1,976 不对应任何能花出去的额度：SOTA 只能用 1,888，极致只能用 88，
     // 两笔钱绑不同模型、不能互换。主列必须是一个真实的数 + 溢出标记。
-    expect(view.dedicatedCells.get('acct-a')).toBe('1,960+1')
+    expect(view.dedicatedCells.get('acct-a')).toBe('1,888+1')
     const cell = document.querySelector('td.dsm-qoder-composer-panel-dedicated')
     const title = cell?.querySelector('span')?.getAttribute('title') ?? ''
     // 悬停逐包列出各自余额（标题取上游 `displayLabels` 里与界面语言对应的
     // 那一侧，此处 en-US，见上面的用例），且不再出现误导性的合计。
-    expect(title).toContain('SOTA Exclusive Credits: 1,960')
-    expect(title).toContain('Ultimate Exclusive Credits: 500')
-    expect(title).not.toContain('2,460')
+    expect(title).toContain('SOTA Exclusive Credits: 1,888')
+    expect(title).toContain('Ultimate Exclusive Credits: 88')
+    expect(title).not.toContain('1,976')
     await view.unmount()
   })
 

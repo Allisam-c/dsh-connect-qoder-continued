@@ -18,7 +18,7 @@ import {
 function heartbeat(overrides: Partial<QoderHostHeartbeat>): QoderHostHeartbeat {
   return {
     version: 1,
-    package: 'dsh-connect-qoder',
+    package: 'dsh-connect-qoder-continued',
     pluginVersion: 'test',
     registeredAt: Date.now(),
     pid: process.pid,

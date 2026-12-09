@@ -149,7 +149,7 @@ function slotsStub() {
 }
 
 /** 跑一次真实 apply，返回可观测面。 */
-function mount(served: string[] = ['dsh-connect-qoder']): { live: () => string[] } {
+function mount(served: string[] = ['dsh-connect-qoder-continued']): { live: () => string[] } {
   const stub = slotsStub()
   const ctx = {
     get: (name: string) => (name === 'configForms'
@@ -262,10 +262,10 @@ async function mountCard(options: {
   const saves: Record<string, unknown>[] = []
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
-    if (url.includes('/plugins/dsh-connect-qoder/usage')) {
+    if (url.includes('/plugins/dsh-connect-qoder-continued/usage')) {
       return { ok: true, status: 200, json: async () => doc() } as Response
     }
-    if (url.includes('/plugins/dsh-connect-qoder/__save')) {
+    if (url.includes('/plugins/dsh-connect-qoder-continued/__save')) {
       const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>
       saves.push(body)
       const answer = options.save?.(body) ?? { ok: true }

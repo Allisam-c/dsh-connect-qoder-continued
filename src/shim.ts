@@ -914,7 +914,7 @@ export function createQoderShim(options: QoderShimOptions): QoderShim {
     notice: string,
   ): void {
     const chunk = makeChunk(id, created, model)
-    chunk.choices[0]!.delta.content = `\n\n> [dsh-connect-qoder] ${notice}\n\n`
+    chunk.choices[0]!.delta.content = `\n\n> [dsh-connect-qoder-continued] ${notice}\n\n`
     res.write(`data: ${JSON.stringify(chunk)}\n\n`)
   }
 

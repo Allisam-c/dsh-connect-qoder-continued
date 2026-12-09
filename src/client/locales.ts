@@ -670,7 +670,7 @@ export const zh: Record<QoderSettingsKey, string> = {
   'row.probeRateLimitedAt': '✗ 被限流 · {at} 之后可再用',
   // 「用量已达上限」而不是「积分不足」：这一档收的是整个配额族（官方码表 110
   // 当日次数用尽 / 113 配额耗尽 / 115-119 Credits 耗尽 / 122 Billing Group 上限）。
-  // 实测 110 那个账号**还有 500 积分**、`isQuotaExceeded: false` —— 说「积分不足」
+  // 实测 110 那个账号**还有 888 积分**、`isQuotaExceeded: false` —— 说「积分不足」
   // 是第二句自相矛盾的话（本轮刚为第一句发过 0.4.1）。恢复时刻也可能来自上游
   // 的重置句子而非积分包到期，所以 {at} 不带「积分包」这个限定。
   'row.probeOutOfCreditUnknown': '✗ 用量已达上限 · 上游未给出何时恢复',
@@ -696,7 +696,7 @@ export const zh: Record<QoderSettingsKey, string> = {
   'row.poolNoCandidate': '账号池里目前没有可用的账号。',
   // 用「用量已达上限」而不是「积分耗尽」，与 `poolExcludedOutOfCredit` 芯片同一
   // 口径：这档收的是整个配额族（含官方 110 当日次数用尽），而实测那个账号
-  // **还有 500 积分** —— 一句话里两个说法会当面对撞。
+  // **还有 888 积分** —— 一句话里两个说法会当面对撞。
   'row.poolNoCandidateHint': '成员要么在限流冷却中、要么用量已达上限、要么上游排队中、要么凭据被拒、要么上游无响应。限流、用量上限、上游排队与瞬时故障都会自动回池——按上游给出的恢复时间，没给时间就按 30 分钟兜底，不需要你操作；只有「凭据被拒」需要换一个新 PAT。',
   'row.poolEmptyHint': '这个区域还没有账号。用上面的「添加 PAT」粘贴一个，或用「导出 / 导入账号」把别的机器上的账号搬过来 —— 账号池、模型测试与每日签到都需要至少一个账号。',
   'row.poolTestAll': '测试勾选的账号',
@@ -754,7 +754,7 @@ export const zh: Record<QoderSettingsKey, string> = {
   'row.poolTestedAt': '测试于 {at}',
   'row.poolExcludedRateLimited': '被限流',
   // 与 `probeOutOfCredit*` 同一理由：这一档收的是整个配额族，实测 110 的账号
-  // 还有 500 积分 —— 芯片说「积分耗尽」会与同一行的积分数字当面对撞。
+  // 还有 888 积分 —— 芯片说「积分耗尽」会与同一行的积分数字当面对撞。
   'row.poolExcludedOutOfCredit': '用量已达上限',
   'row.poolExcludedRejected': '被拒绝',
   'row.poolExcludedQueued': '上游排队中',

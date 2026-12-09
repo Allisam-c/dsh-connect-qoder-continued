@@ -57,7 +57,7 @@ function creditsTotal(usage: QoderUsage | undefined): number | undefined {
 
 function printHelp(): void {
   process.stdout.write([
-    'Usage: dsh-connect-qoder <doctor|status|logout> [--json] [--region cn|global]',
+    'Usage: dsh-connect-qoder-continued <doctor|status|logout> [--json] [--region cn|global]',
     '',
     '  doctor   PAT source, cosy fingerprint, pi-ai generation, heartbeat, vault (no network)',
     '  status   per-region PAT presence, upstream model-list reachability, credits',

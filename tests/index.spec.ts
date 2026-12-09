@@ -128,10 +128,10 @@ describe('Qoder provider registration', () => {
     await expect.poll(() => ctx.llm.listProviders().map(p => p.id)).toContain('qoder-global')
 
     expect(ctx.llm.listConfigurableProviders()).toContainEqual({
-      provider: 'qoder', displayName: 'Qoder', settingsNs: 'dsh-connect-qoder', settingsPath: [], declared: false,
+      provider: 'qoder', displayName: 'Qoder', settingsNs: 'dsh-connect-qoder-continued', settingsPath: [], declared: false,
     })
     expect(ctx.llm.listConfigurableProviders()).toContainEqual({
-      provider: 'qoder-global', displayName: 'Qoder Global', settingsNs: 'dsh-connect-qoder', settingsPath: [], declared: false,
+      provider: 'qoder-global', displayName: 'Qoder Global', settingsNs: 'dsh-connect-qoder-continued', settingsPath: [], declared: false,
     })
 
     // 每区域服务自己的 fallback 目录。
@@ -2246,7 +2246,7 @@ describe('侧边栏面板的 Host 接线（真实路由，不只是 deps）', ()
       this.value = value
     }
     describe(): Array<{ ns: string, value: unknown }> {
-      return [{ ns: 'dsh-connect-qoder', value: this.value }]
+      return [{ ns: 'dsh-connect-qoder-continued', value: this.value }]
     }
     async mutate(_ns: string, ops: Array<{ op: 'set', path: string[], value: unknown }>): Promise<void> {
       for (const op of ops) this.value[op.path[0]!] = op.value

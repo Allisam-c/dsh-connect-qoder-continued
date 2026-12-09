@@ -70,7 +70,7 @@ function modelOf(overrides: Record<string, unknown>): Record<string, unknown> {
 async function renderWith(model: Record<string, unknown>): Promise<{ container: HTMLDivElement, unmount: () => Promise<void> }> {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input)
-    if (url.includes('/plugins/dsh-connect-qoder/usage')) {
+    if (url.includes('/plugins/dsh-connect-qoder-continued/usage')) {
       return { ok: true, status: 200, json: async () => ({
         status: 'signed-in', accountId: 'a', accountName: 'A', region: 'cn', enabled: true,
         showCreditsInMainUi: true, selectionExplicit: false,

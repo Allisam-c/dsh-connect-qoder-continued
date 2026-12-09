@@ -52,7 +52,7 @@ import type { QoderSettingsKey, Translate } from './locales.ts'
  * plugin's "Settings" button rendering with the browser's default button
  * chrome while the CSS on disk already carried the intended pill styling.
  */
-installPluginStyle('dsh-connect-qoder/composer-credits.css', QODER_COMPOSER_CSS)
+installPluginStyle('dsh-connect-qoder-continued/composer-credits.css', QODER_COMPOSER_CSS)
 
 /**
  * Automatic refresh period when the settings mirror cannot be read: five
@@ -475,9 +475,9 @@ export function ComposerCredits(props: ComposerCreditsProps) {
    *
    * **主列只显示「主包自己的余额 + 溢出标记」，绝不再把多个包相加**（issue #43）。
    * issue #38 当时在「合计 / 按包分行」之间选了合计，但那个决定建立在「多个同类
-   * 的包」的假设上。实测上游会下发**用途不同**的包（SOTA 专属 1960 绑 Sonus、
-   * 极致专属 500 绑另一个模型），两笔钱各绑各的模型、不能互换 —— 它们相加出来的
-   * 2460 不对应任何能花出去的额度：选 Sonus 时超出 1960 的部分会掉回通用积分。
+   * 的包」的假设上。实测上游会下发**用途不同**的包（SOTA 专属 1,888 绑 Sonus、
+   * 极致专属 88 绑另一个模型），两笔钱各绑各的模型、不能互换 —— 它们相加出来的
+   * 1,976 不对应任何能花出去的额度：选 Sonus 时超出 1,888 的部分会掉回通用积分。
    * 「一个数字必须对应一件真事」，所以主列取第一个包（主包）的真实余额，后面跟
    * `+N` 表示还有 N 个别的包，逐包明细进悬停。
    *

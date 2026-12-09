@@ -15,6 +15,18 @@
  *
  * 这个 bug 单元测试完全看不见（所有测试都是绿的），只有真机激活才会暴露 —— 所以
  * 这里用一条**构建配置层**的守卫把它钉住：改包名就必须同时改 id，否则测试红。
+ *
+ * ⚠️ **续维护分支的形状变了**（2026-12 起）：上游用的包名是**带 scope** 的
+ * `@dmh2002/dsh-connect-qoder`，而 Loader entry id 是不带 scope 的
+ * `dsh-connect-qoder` —— 两者**不同**，于是「PLUGIN_ID 不能是 entry id」曾是
+ * 一条独立的不变式。本分支发布在**无作用域**的 `dsh-connect-qoder-continued` 下，
+ * 而 entry id 也改成了同一个字符串：**两者现在恰好相同**（与同族
+ * `dsh-connect-workbuddy` 同形 —— 它一直就是包名等于 entry id）。
+ *
+ * 所以那条不变式在本分支**不再成立**，取而代之的是更本质的那一条：**PLUGIN_ID
+ * 必须等于 `package.json` 的 `name`**（下面第一条用例钉的就是它）。「不要退回上游
+ * 旧 id」被单独保留成一条 —— 那是续维护分支真正要防的：不小心把标识改回
+ * `dsh-connect-qoder` 会与停更版撞车（两版不能并存，且老配置串味）。
  */
 
 import { existsSync, readFileSync } from 'node:fs'
@@ -58,12 +70,13 @@ describe('client bundle module id', () => {
     expect(String(banner)).toContain(`id: ${JSON.stringify(PLUGIN_ID)}`)
   })
 
-  it('REGRESSION: the unscoped Loader entry id must NOT be used as the module id', () => {
-    // `cordis.patch.yml` 的 entry `id` 故意保持不带 scope（它承担设置命名空间与
-    // /plugins/<id>/… 路由，改名会孤儿化老配置）。那是**另一个**标识，不能拿来当
-    // 客户端模块 id —— 一旦包名带 scope，这俩就不再相等。
+  it('REGRESSION: the id must NOT fall back to the discontinued upstream id', () => {
+    // 上游停更版的 entry id 是 `dsh-connect-qoder`。本分支刻意与它**不同**：
+    // 相同的话两版不能并存安装，而且老配置会互相串味（同一个设置命名空间）。
     expect(PLUGIN_ID).not.toBe('dsh-connect-qoder')
-    expect(PLUGIN_ID.startsWith('@')).toBe(true)
+    // 本分支的包名无作用域 —— 所以「带 scope」不再是判据，取而代之的是
+    // 「等于本分支自己的名字」。
+    expect(PLUGIN_ID).toBe('dsh-connect-qoder-continued')
   })
 
   it.skipIf(!HAS_BUILT_CLIENT)('the built bundle declares the same id (guards against a stale lib/)', () => {
@@ -92,9 +105,13 @@ describe('client bundle module id', () => {
  *     静默回落到默认齿轮，页面上看不出任何错误。
  */
 describe('settings section identity', () => {
-  it('the section id is the unscoped Loader entry id, not the package name', () => {
-    expect(QODER_SETTINGS_NS).toBe('dsh-connect-qoder')
-    expect(QODER_SETTINGS_NS).not.toBe(PACKAGE.name)
+  it('the section id is this fork\'s Loader entry id, not the package name', () => {
+    // ⚠️ 续维护分支：entry id 改成了 `dsh-connect-qoder-continued`，与上游停更版的
+    // `dsh-connect-qoder` **不同** —— 这是「两版并存」的前提。
+    expect(QODER_SETTINGS_NS).toBe('dsh-connect-qoder-continued')
+    // 但它与**包名**恰好相同（上游是 scope 包名 + 无 scope entry id，两者不同）。
+    // 所以这一条不再断言「与包名不同」，只断言它不是上游那个旧 id。
+    expect(QODER_SETTINGS_NS).not.toBe('dsh-connect-qoder')
   })
 
   it('the build-injected runtime package name equals package.json name', () => {

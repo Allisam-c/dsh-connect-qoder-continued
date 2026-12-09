@@ -27,9 +27,9 @@
 | 凭据库键名 | `~/.dsh/.credentials.yaml` 里的 `QODERCN_ACCOUNT_<id>` 之类 | 指向真实凭据条目 |
 | 设备标识 | UMID、machineId、machineToken、序列号、`MachineGuid` | 设备可被唯一识别 |
 
-> 注意：**`dingminhua` 与 `@dmh2002/` 这两个是公开身份**（GitHub 仓库地址、npm
-> 包作用域、MIT 版权人），它们必须留在仓库里，脱敏规则不针对它们。要挡的是
-> **它们之外**的账号数据。
+> 注意：**`dingminhua`、`@dmh2002/`、`Allisam-c` 与 `dsh-connect-qoder-continued` 这几个是
+> 公开身份**（GitHub 仓库地址、npm 包作用域与包名、MIT 版权人），它们必须留在仓库里，
+> 脱敏规则不针对它们。要挡的是**它们之外**的账号数据。
 
 ## 2. 截图规则（本项目最容易出事的地方）
 

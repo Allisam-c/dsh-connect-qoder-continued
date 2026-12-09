@@ -99,7 +99,7 @@ function usageDoc(model: Record<string, unknown>): Record<string, unknown> {
 async function renderWith(model: Record<string, unknown>, translate: any = t): Promise<{ container: HTMLDivElement, unmount: () => Promise<void> }> {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input)
-    if (url.includes('/plugins/dsh-connect-qoder/usage')) {
+    if (url.includes('/plugins/dsh-connect-qoder-continued/usage')) {
       const region = new URL(url, 'http://localhost').searchParams.get('region') ?? 'cn'
       return { ok: true, status: 200, json: async () => usageDoc({ ...model, region }) } as Response
     }
@@ -148,7 +148,7 @@ describe('模型行活动徽标', () => {
     const hostT: any = (key: string): string => key === 'promo.locale' ? 'zh-CN' : key
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
-      if (url.includes('/plugins/dsh-connect-qoder/usage')) {
+      if (url.includes('/plugins/dsh-connect-qoder-continued/usage')) {
         return { ok: true, status: 200, json: async () => usageDoc({ ...modelOf({ promotion: rule() }), region: 'cn' }) } as Response
       }
       return { ok: false, status: 404, json: async () => ({}) } as Response

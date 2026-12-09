@@ -54,7 +54,7 @@ describe('failoverReasonText —— 每种失败都有话说，且不编造', ()
 
 describe('accountLabelOf —— 提示里怎么称呼账号', () => {
   it('有名字用名字', () => {
-    expect(accountLabelOf('450702134816', 'acc-a')).toBe('450702134816')
+    expect(accountLabelOf('acct-demo', 'acc-a')).toBe('acct-demo')
   })
 
   it('名字为空时退回 id（env 路径下 accountName 就是空串）', () => {
@@ -74,8 +74,8 @@ describe('accountLabelOf —— 提示里怎么称呼账号', () => {
 
 describe('failoverNoticeText —— 说失败的那个，不说接管者', () => {
   it('点名的是用户选中的账号与失败原因', () => {
-    const text = failoverNoticeText({ accountName: '450702134816', accountId: 'acc-a' }, 'rate-limited')
-    expect(text).toContain('「450702134816」')
+    const text = failoverNoticeText({ accountName: 'acct-demo', accountId: 'acc-a' }, 'rate-limited')
+    expect(text).toContain('「acct-demo」')
     expect(text).toContain('被限流')
     expect(text).toContain('另一个账号')
   })

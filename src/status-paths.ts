@@ -27,7 +27,7 @@ import type { QoderPromotion } from './promo.ts'
 // ---------------------------------------------------------------------------
 
 /** Plugin-owned usage endpoint consumed by its browser half. */
-export const QODER_USAGE_PATH = '/plugins/dsh-connect-qoder/usage'
+export const QODER_USAGE_PATH = '/plugins/dsh-connect-qoder-continued/usage'
 
 /**
  * Plugin-owned campaign feed endpoint for one region.
@@ -38,7 +38,7 @@ export const QODER_USAGE_PATH = '/plugins/dsh-connect-qoder/usage'
  * endpoint — the activities live next to the usage readout and are only worth one
  * upstream read while the panel is open.
  */
-export const QODER_CAMPAIGNS_PATH = '/plugins/dsh-connect-qoder/campaigns'
+export const QODER_CAMPAIGNS_PATH = '/plugins/dsh-connect-qoder-continued/campaigns'
 
 /**
  * Per-account credit balances for one region, read ONLY while the composer
@@ -51,7 +51,7 @@ export const QODER_CAMPAIGNS_PATH = '/plugins/dsh-connect-qoder/campaigns'
  * at, so it is fetched on demand instead — the same principle the pool
  * applies to its per-account figures.
  */
-export const QODER_ACCOUNT_CREDITS_PATH = '/plugins/dsh-connect-qoder/account-credits'
+export const QODER_ACCOUNT_CREDITS_PATH = '/plugins/dsh-connect-qoder-continued/account-credits'
 
 /**
  * The project's public repository.
@@ -61,7 +61,7 @@ export const QODER_ACCOUNT_CREDITS_PATH = '/plugins/dsh-connect-qoder/account-cr
  * second thing to forget when it moves. Node-free and side-effect free, so it
  * costs nothing on the Host side either.
  */
-export const QODER_GITHUB_URL = 'https://github.com/dingminhua/dsh-connect-qoder'
+export const QODER_GITHUB_URL = 'https://github.com/Allisam-c/dsh-connect-qoder-continued'
 
 /**
  * 创建 PAT 的逐步指南。挂在「添加 PAT」弹窗里而不是页脚：用户打开那个弹窗的
@@ -71,10 +71,10 @@ export const QODER_GITHUB_URL = 'https://github.com/dingminhua/dsh-connect-qoder
 export const QODER_PAT_DOC_URL = `${QODER_GITHUB_URL}/blob/main/docs/PAT.md`
 
 /** Plugin-owned live model refresh endpoint. */
-export const QODER_MODELS_REFRESH_PATH = '/plugins/dsh-connect-qoder/models/refresh'
+export const QODER_MODELS_REFRESH_PATH = '/plugins/dsh-connect-qoder-continued/models/refresh'
 
 /** Plugin-owned account rescan endpoint (re-reads settings / env / vault). */
-export const QODER_ACCOUNTS_REFRESH_PATH = '/plugins/dsh-connect-qoder/accounts/refresh'
+export const QODER_ACCOUNTS_REFRESH_PATH = '/plugins/dsh-connect-qoder-continued/accounts/refresh'
 
 /**
  * Plugin-owned account mutation endpoint: add or remove one account.
@@ -86,7 +86,7 @@ export const QODER_ACCOUNTS_REFRESH_PATH = '/plugins/dsh-connect-qoder/accounts/
  * the vault entry. POST + loopback-only: both carry token material or mutate
  * stored credentials.
  */
-export const QODER_ACCOUNTS_PATH = '/plugins/dsh-connect-qoder/accounts'
+export const QODER_ACCOUNTS_PATH = '/plugins/dsh-connect-qoder-continued/accounts'
 
 /**
  * Plugin-owned model probe endpoint.
@@ -96,7 +96,7 @@ export const QODER_ACCOUNTS_PATH = '/plugins/dsh-connect-qoder/accounts'
  * again?". Lives on the Host because the credential must never reach the
  * browser half.
  */
-export const QODER_PROBE_PATH = '/plugins/dsh-connect-qoder/probe'
+export const QODER_PROBE_PATH = '/plugins/dsh-connect-qoder-continued/probe'
 
 /**
  * Plugin-owned account-pool endpoint: one batch action per call.
@@ -110,7 +110,7 @@ export const QODER_PROBE_PATH = '/plugins/dsh-connect-qoder/probe'
  * (method, origin, region) and differ only in the work, so splitting them
  * would duplicate the guards and invite them to drift apart.
  */
-export const QODER_POOL_PATH = '/plugins/dsh-connect-qoder/pool'
+export const QODER_POOL_PATH = '/plugins/dsh-connect-qoder-continued/pool'
 
 /**
  * Plugin-owned account transfer endpoint: the batch export / import of PAT
@@ -122,7 +122,7 @@ export const QODER_POOL_PATH = '/plugins/dsh-connect-qoder/pool'
  * vault. POST + loopback-only like every other mutation: the file content is
  * arbitrary user data and export carries token material.
  */
-export const QODER_TRANSFER_PATH = '/plugins/dsh-connect-qoder/transfer'
+export const QODER_TRANSFER_PATH = '/plugins/dsh-connect-qoder-continued/transfer'
 
 /**
  * Plugin-owned settings write fallback: the card's writes go through the
@@ -131,7 +131,7 @@ export const QODER_TRANSFER_PATH = '/plugins/dsh-connect-qoder/transfer'
  * plugin hit: `settings/mutate` from the browser can leave the mirror stale
  * while the Host accepted the write).
  */
-export const QODER_SAVE_PATH = '/plugins/dsh-connect-qoder/__save'
+export const QODER_SAVE_PATH = '/plugins/dsh-connect-qoder-continued/__save'
 
 // ---------------------------------------------------------------------------
 // 区域
@@ -1695,7 +1695,7 @@ export const QODER_POLL_MINUTES_FIELD = 'pollMinutes' as const
  * 点下去是「选中 id 等于自己的中央面板」（`ui-layout` 的 `panelId` 按 key
  * 派发），两者对不上就只是一个点了没反应的按钮。
  */
-export const QODER_SIDEBAR_PANEL_ID = 'dsh-connect-qoder' as const
+export const QODER_SIDEBAR_PANEL_ID = 'dsh-connect-qoder-continued' as const
 
 /**
  * 是否在 DSH 侧边栏加一个 Qoder 面板行（+ 对应的整页）。
@@ -1802,8 +1802,13 @@ export function poolPreferencesOf(value: unknown, region: QoderWebRegion): {
  * id (`describe()` returns `ns: entry.options.id`), and the harness resolves
  * a provider's namespace by EXACT match. The entry id is chosen by the
  * profile patch (`cordis.patch.yml`), so the declared id mirrors it.
+ *
+ * ⚠️ **续维护分支改了它**（原为 `dsh-connect-qoder`）：与上游停更版**彻底隔离**，
+ * 两版可以并存安装。代价是**老配置全部孤儿化** —— 原版存过的 PAT、账号池、模型
+ * 勾选都在 `include:dsh-connect-qoder` 命名空间下，本分支读不到；迁移办法见
+ * README「从原版迁移」一节（配置目录在 `$DSH_HOME`，抄文件即可，不用重填 PAT）。
  */
-export const QODER_SETTINGS_NS = 'dsh-connect-qoder' as const
+export const QODER_SETTINGS_NS = 'dsh-connect-qoder-continued' as const
 
 /**
  * Every namespace spelling the browser half follows when looking for the

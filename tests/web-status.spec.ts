@@ -245,7 +245,7 @@ describe('registerQoderWebRoutes registration', () => {
     // 后果已经发生：磁盘上只剩 cn，global 的全部配置被抹平。
     let written: unknown
     const described = [{
-      ns: 'dsh-connect-qoder',
+      ns: 'dsh-connect-qoder-continued',
       value: {
         regions: {
           cn: { enabled: true, enabledModelKeys: ['qfmodel'], pat: 'pt-cn' },

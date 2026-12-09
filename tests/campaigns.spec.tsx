@@ -261,10 +261,10 @@ describe('活动区', () => {
   it('按区域拉取（URL 带 region），区域不同拉的不是同一份', async () => {
     setUiLanguage('zh-CN')
     const cnView = await renderCampaigns(feed(), 'cn')
-    expect(cnView.urls.some(u => u.includes('/plugins/dsh-connect-qoder/campaigns?region=cn'))).toBe(true)
+    expect(cnView.urls.some(u => u.includes('/plugins/dsh-connect-qoder-continued/campaigns?region=cn'))).toBe(true)
     await cnView.unmount()
     const globalView = await renderCampaigns(feed(), 'global')
-    expect(globalView.urls.some(u => u.includes('/plugins/dsh-connect-qoder/campaigns?region=global'))).toBe(true)
+    expect(globalView.urls.some(u => u.includes('/plugins/dsh-connect-qoder-continued/campaigns?region=global'))).toBe(true)
     await globalView.unmount()
   })
 

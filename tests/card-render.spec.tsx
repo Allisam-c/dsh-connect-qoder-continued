@@ -112,7 +112,7 @@ describe('QoderCard render', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
-      if (url.includes('/plugins/dsh-connect-qoder/usage')) {
+      if (url.includes('/plugins/dsh-connect-qoder-continued/usage')) {
         const region = new URL(url, 'http://localhost').searchParams.get('region') ?? 'cn'
         return { ok: true, status: 200, json: async () => usageDoc(region) } as Response
       }
@@ -273,7 +273,7 @@ describe('QoderCard render', () => {
     //     1000000]），于是 200K 出现两次。
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
-      if (url.includes('/plugins/dsh-connect-qoder/usage')) {
+      if (url.includes('/plugins/dsh-connect-qoder-continued/usage')) {
         const region = new URL(url, 'http://localhost').searchParams.get('region') ?? 'cn'
         const doc = usageDoc(region) as Record<string, unknown>
         return {
@@ -374,7 +374,7 @@ describe('QoderCard render', () => {
     // 「账号行上这两个按钮已删除」这一半。
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
-      if (url.includes('/plugins/dsh-connect-qoder/usage')) {
+      if (url.includes('/plugins/dsh-connect-qoder-continued/usage')) {
         const region = new URL(url, 'http://localhost').searchParams.get('region') ?? 'cn'
         const doc = usageDoc(region) as Record<string, unknown>
         return {
@@ -433,7 +433,7 @@ describe('QoderCard render', () => {
     const withCredits = (credits: unknown): void => {
       vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input)
-        if (url.includes('/plugins/dsh-connect-qoder/usage')) {
+        if (url.includes('/plugins/dsh-connect-qoder-continued/usage')) {
           const region = new URL(url, 'http://localhost').searchParams.get('region') ?? 'cn'
           return { ok: true, status: 200, json: async () => ({ ...usageDoc(region), ...credits as object }) } as Response
         }
@@ -508,7 +508,7 @@ describe('QoderCard render', () => {
     const withSignedOut = (doc?: Record<string, unknown>): void => {
       vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input)
-        if (url.includes('/plugins/dsh-connect-qoder/usage')) {
+        if (url.includes('/plugins/dsh-connect-qoder-continued/usage')) {
           const region = new URL(url, 'http://localhost').searchParams.get('region') ?? 'cn'
           return { ok: true, status: 200, json: async () => doc ?? signedOutDoc(region) } as Response
         }
@@ -644,7 +644,7 @@ describe('cn / global 两个 tab 的渲染对等', () => {
     // 正是这样假通过的）。真实网络有延迟，所以这里必须模拟。
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
-      if (url.includes('/plugins/dsh-connect-qoder/usage')) {
+      if (url.includes('/plugins/dsh-connect-qoder-continued/usage')) {
         const region = new URL(url, 'http://localhost').searchParams.get('region') ?? 'cn'
         signals.set(region, init?.signal as AbortSignal | undefined)
         await new Promise(resolve => setTimeout(resolve, 20))
@@ -693,7 +693,7 @@ describe('cn / global 两个 tab 的渲染对等', () => {
     const seq: Array<{ region: string, signal: AbortSignal | undefined }> = []
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
-      if (url.includes('/plugins/dsh-connect-qoder/usage')) {
+      if (url.includes('/plugins/dsh-connect-qoder-continued/usage')) {
         const region = new URL(url, 'http://localhost').searchParams.get('region') ?? 'cn'
         seq.push({ region, signal: init?.signal as AbortSignal | undefined })
         // 有延迟，两个请求才会真正重叠（零延迟时缺陷被掩盖）。
@@ -739,7 +739,7 @@ describe('cn / global 两个 tab 的渲染对等', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
-      if (url.includes('/plugins/dsh-connect-qoder/usage')) {
+      if (url.includes('/plugins/dsh-connect-qoder-continued/usage')) {
         const region = new URL(url, 'http://localhost').searchParams.get('region') ?? 'cn'
         seq.push({ region, signal: init?.signal as AbortSignal | undefined })
         await new Promise(resolve => setTimeout(resolve, 25))
@@ -776,7 +776,7 @@ describe('cn / global 两个 tab 的渲染对等', () => {
     const seen: string[] = []
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
-      if (url.includes('/plugins/dsh-connect-qoder/usage')) {
+      if (url.includes('/plugins/dsh-connect-qoder-continued/usage')) {
         const region = new URL(url, 'http://localhost').searchParams.get('region') ?? 'cn'
         seen.push(region)
         return { ok: true, status: 200, json: async () => signedInDoc(region) } as Response
@@ -842,7 +842,7 @@ describe('积分读数席位控件', () => {
   const stubUsage = (doc: (region: string) => Record<string, unknown>, record?: string[]): void => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
-      if (url.includes('/plugins/dsh-connect-qoder/usage')) {
+      if (url.includes('/plugins/dsh-connect-qoder-continued/usage')) {
         const region = new URL(url, 'http://localhost').searchParams.get('region') ?? 'cn'
         record?.push(region)
         return { ok: true, status: 200, json: async () => doc(region) } as Response
@@ -951,7 +951,7 @@ describe('积分读数席位控件', () => {
     const saves: Array<Record<string, unknown>> = []
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
-      if (url.includes('/plugins/dsh-connect-qoder/usage')) {
+      if (url.includes('/plugins/dsh-connect-qoder-continued/usage')) {
         const region = new URL(url, 'http://localhost').searchParams.get('region') ?? 'cn'
         return {
           ok: true,
@@ -964,7 +964,7 @@ describe('积分读数席位控件', () => {
           }),
         } as Response
       }
-      if (url.includes('/plugins/dsh-connect-qoder/__save') || url.includes('/settings')) {
+      if (url.includes('/plugins/dsh-connect-qoder-continued/__save') || url.includes('/settings')) {
         saves.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>)
         return { ok: true, status: 200, json: async () => ({ regions: { cn: { creditPosition: 'stats' } } }) } as Response
       }

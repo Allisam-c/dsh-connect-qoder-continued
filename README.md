@@ -4,7 +4,7 @@
   <img src="docs/assets/dsh-connect-qoder-settings-page.png" width="640" alt="设置 → Qoder 页：标题、三条核心用途、活动瓦片，以及账号池（每账号一行身份 + 一行原因）" />
 </p>
 
-<h1 align="center">dsh-connect-qoder</h1>
+<h1 align="center">dsh-connect-qoder-continued</h1>
 
 <p align="center"><b>把 Qoder（通义灵码国内版 / 国际版）的模型接入 DeepSeek Harness，并提供账号池、每日签到、积分读数与模型管理。</b></p>
 
@@ -14,17 +14,39 @@
   <a href="#工作原理">工作原理</a> ·
   <a href="#配置">配置</a> ·
   <a href="#账号池">账号池</a> ·
+  <a href="#从原版迁移">从原版迁移</a> ·
   <a href="CHANGELOG.md">更新日志</a> ·
-  <a href="https://github.com/dingminhua/dsh-connect-qoder/issues">问题反馈</a>
+  <a href="https://github.com/Allisam-c/dsh-connect-qoder-continued/issues">问题反馈</a>
 </p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/%40dmh2002%2Fdsh-connect-qoder"><img src="https://img.shields.io/npm/v/%40dmh2002%2Fdsh-connect-qoder?style=flat-square&label=npm&color=cb3837" alt="npm version"></a>
-  <a href="https://www.npmjs.com/package/%40dmh2002%2Fdsh-connect-qoder"><img src="https://img.shields.io/npm/d18m/%40dmh2002%2Fdsh-connect-qoder?style=flat-square&label=downloads&color=cb3837" alt="npm downloads"></a>
-  <a href="https://github.com/dingminhua/dsh-connect-qoder/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/dingminhua/dsh-connect-qoder/ci.yml?branch=main&style=flat-square&label=tests" alt="test status"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/dingminhua/dsh-connect-qoder?style=flat-square" alt="MIT license"></a>
-  <a href="https://github.com/dingminhua/dsh-connect-qoder/stargazers"><img src="https://img.shields.io/github/stars/dingminhua/dsh-connect-qoder?style=flat-square" alt="GitHub stars"></a>
+  <a href="https://www.npmjs.com/package/dsh-connect-qoder-continued"><img src="https://img.shields.io/npm/v/dsh-connect-qoder-continued?style=flat-square&label=npm&color=cb3837" alt="npm version"></a>
+  <a href="https://www.npmjs.com/package/dsh-connect-qoder-continued"><img src="https://img.shields.io/npm/d18m/dsh-connect-qoder-continued?style=flat-square&label=downloads&color=cb3837" alt="npm downloads"></a>
+  <a href="https://github.com/Allisam-c/dsh-connect-qoder-continued/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Allisam-c/dsh-connect-qoder-continued/ci.yml?branch=main&style=flat-square&label=tests" alt="test status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Allisam-c/dsh-connect-qoder-continued?style=flat-square" alt="MIT license"></a>
+  <a href="https://github.com/Allisam-c/dsh-connect-qoder-continued/stargazers"><img src="https://img.shields.io/github/stars/Allisam-c/dsh-connect-qoder-continued?style=flat-square" alt="GitHub stars"></a>
 </p>
+
+> ### ⚠️ 这是社区续维护分支，不是原作者的版本
+>
+> 上游 [`dingminhua/dsh-connect-qoder`](https://github.com/dingminhua/dsh-connect-qoder)（npm
+> `@dmh2002/dsh-connect-qoder`）已宣布**停止维护**。停更的原因是上游 Qoder 关闭了
+> **免费用户**的每日签到，而本插件的最初动机正是那个签到；同时上游又调整了提示词，
+> 导致该插件在当前上游协议下**连用都用不了**。
+>
+> **本分支存在的理由**：Qoder 的**付费用户**签到仍然可用，而插件的其余能力
+> （双区域 provider、账号池、自动换号、积分读数、模型管理、命令行诊断）都是
+> 与签到无关的独立功能，不该跟着一个已停更的上游一起废弃。
+>
+> - **上游**：MIT 许可，Copyright (c) 2026 LaoDing。本分支是它的**衍生作品**，
+>   同样以 MIT 发布，原始版权声明完整保留（见 [LICENSE](LICENSE) 与
+>   [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
+> - **本分支的标识全部独立**：npm 包名 `dsh-connect-qoder-continued`、DSH 内的
+>   Loader entry id / 设置命名空间 / `/plugins/…` 路由前缀也都是
+>   `dsh-connect-qoder-continued` —— **两版可以并存安装**，互不干扰。
+> - **代价**：上游旧版存过的配置（PAT、账号池、模型勾选）**不会被自动继承**，
+>   因为它落在另一个设置命名空间下。迁移办法见[「从原版迁移」](#从原版迁移)。
+> - **本分支不是上游的官方续作**，与原作者及 Qoder 官方均无隶属关系。
 
 一个独立的 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) bundle 插件。它把 Qoder 账号的模型接到 DSH 的模型选择器，同时提供模型管理与只读的用量概览。**国内版与国际版是两个并行的供应商（`qoder` / `qoder-global`），可同时使用**；插件的设置页以 tab 区分两者，方便统一管理。
 
@@ -63,7 +85,7 @@
 - **composer 积分读数（位置可选）** —— 会话输入区按区域显示 `QD CN` / `QD AI` 与**当前计费账号**的余额（如 `QD CN · 92`；池接管时是接管者的余额，悬停写明归属），点开是逐账号的余额表，点某一行即切换到该账号（国际版有「专属积分包」时，表格会在「积分」列**左边**多出一列 SOTA 专属积分：它是「选了与之绑定的模型才优先抵扣」的另一笔钱，所以**不计入**普通积分；多个用途不同的包的**余额不相加** —— 主列显示第一个包的真实余额加 `+N` 溢出标记，逐包明细在悬停里，因为相加出来的数不对应任何能花出去的额度（issue #43）；没有专属包的账号那一格画「—」，整列在没有专属包时连表头都不出现），页头的「设置」按钮直接跳到「设置 → Qoder」（先走设置外壳自己的状态句柄，一次调用就把面板开在本插件这一页；没有那个入口的老宿主才退回「点侧边栏设置 → 点导航行」，最后再退回插件市场本插件页）；受每区域「在对话框显示积分」开关控制（默认开，opt-out）。**读数可放在两个位置之一**（设置页里的二选一下拉，每区域独立，默认不变）：**输入框工具栏**（`conversation.input.right`，紧挨模型选择器左侧、与权限切换器隔开）或**输入框下方**（`conversation.composer.dock`，即 shell 渲染轮次 / tok/s / token / 缓存命中那一行的常驻栏，读数是追加在自带统计之后）。之所以可选：输入框工具栏是**共享的 list 插槽**，另一个把东西停在那里的插件可能把读数挤到看不见——此时切到「输入框下方」即可（对齐 workbuddy issue #62）。
 
   <img src="docs/assets/dsh-connect-qoder-composer-credits.png" width="360" alt="对话输入框的积分面板：QD CN 逐账号余额表、设置按钮与最近刷新时间" />
-- **命令行诊断与现场验证** —— `dsh-connect-qoder doctor|status|logout [--json] [--region cn|global]`：`doctor` 报 PAT 来源、cosy 指纹派生、pi-ai 代际、宿主心跳存活与 vault 账号计数；`status` 报凭据来源、上游可达性与当前剩余积分；`logout` 清除指定区域的 vault 账号与账号池测量副本。另有 `pnpm run probe:cosy`（不依赖宿主直连 cosy 链路验证）与 `pnpm run probe:vault`（只读 dump vault / 账号池测量，PAT 只显示掩码）。
+- **命令行诊断与现场验证** —— `dsh-connect-qoder-continued doctor|status|logout [--json] [--region cn|global]`：`doctor` 报 PAT 来源、cosy 指纹派生、pi-ai 代际、宿主心跳存活与 vault 账号计数；`status` 报凭据来源、上游可达性与当前剩余积分；`logout` 清除指定区域的 vault 账号与账号池测量副本。另有 `pnpm run probe:cosy`（不依赖宿主直连 cosy 链路验证）与 `pnpm run probe:vault`（只读 dump vault / 账号池测量，PAT 只显示掩码）。
 
 ## 工作原理
 
@@ -88,11 +110,11 @@ DSH PiAiAdapter（每个 provider 一套）
 ### 从发布包安装（推荐）
 
 ```bash
-dsh plugin --profile desktop add @dmh2002/dsh-connect-qoder   # Desktop
-dsh plugin --profile web add @dmh2002/dsh-connect-qoder       # Web
+dsh plugin --profile desktop add dsh-connect-qoder-continued   # Desktop
+dsh plugin --profile web add dsh-connect-qoder-continued       # Web
 ```
 
-装完**重启该 profile 的 DSH 进程**（bundle 的 host 半边在启动时加载）。也可以在 DSH 的「插件市场 / Bundles」里搜 `dsh-connect-qoder` 一键安装。
+装完**重启该 profile 的 DSH 进程**（bundle 的 host 半边在启动时加载）。也可以在 DSH 的「插件市场 / Bundles」里搜 `dsh-connect-qoder-continued` 一键安装。
 
 > **`dsh` 命令报 `Cannot find module .../DSH NEXT.app/...`？** 那是宿主换代留下的旧 shim：宿主 app 目录名已从 `DSH NEXT.app` 变为 `DeepSeek Harness.app`，而 `~/.local/bin/dsh` 仍指向被移除的旧路径。把 shim 改指新宿主自带的 CLI 入口即可：
 >
@@ -102,13 +124,22 @@ dsh plugin --profile web add @dmh2002/dsh-connect-qoder       # Web
 >
 > 新入口内部以 `ELECTRON_RUN_AS_NODE` 运行 `app.asar` 里的 `dsh/lib/bin.js`，profile 仍由 `--profile` 决定。
 
-> npm 包名带 `@dmh2002/` 作用域。插件在 DSH 内的**配置标识不带作用域**——设置命名空间、`/plugins/dsh-connect-qoder/…` 路由与命令行程序名都仍是 `dsh-connect-qoder`，所以 0.2.0 之前装过的用户升级后配置照旧生效，不用重填 PAT。设置页的寻址也不再依赖包名：它是 `settings.section`，键是**不带作用域**的 entry id。但**浏览器 bundle 的模块 id、模型选择器标签与「设置」按钮退回插件市场时用的包名**仍按带作用域的包名建，这几处由构建期从 `package.json` 注入，改包名不会漏下它们。
+> **标识说明（与上游停更版不同）**：上游的 npm 包名带 `@dmh2002/` 作用域，而 DSH 内的
+> 配置标识不带作用域（都是 `dsh-connect-qoder`）—— 所以上游升级后配置照旧生效。
+> **本分支把两者统一成了 `dsh-connect-qoder-continued`**（包名无作用域，与同族
+> `dsh-connect-workbuddy` 同形）：Loader entry id、设置命名空间、
+> `/plugins/dsh-connect-qoder-continued/…` 路由与命令行程序名全部一致。
+> 这让**两版可以并存安装**（上游用 `@dmh2002/dsh-connect-qoder` + `dsh-connect-qoder`，
+> 本分支用 `dsh-connect-qoder-continued` + `dsh-connect-qoder-continued`，互不冲突），
+> 代价是上游旧配置不会自动继承 —— 见[「从原版迁移」](#从原版迁移)。
+> 浏览器 bundle 的模块 id、模型选择器标签与「设置」按钮退回插件市场时用的包名，
+> 仍由构建期从 `package.json` 注入，改包名不会漏下它们。
 
 ### 从源码构建（开发）
 
 ```bash
-git clone https://github.com/dingminhua/dsh-connect-qoder.git
-cd dsh-connect-qoder
+git clone https://github.com/Allisam-c/dsh-connect-qoder-continued.git
+cd dsh-connect-qoder-continued
 pnpm install
 pnpm run check        # typecheck + test + build 全绿后再安装
 ```
@@ -116,13 +147,13 @@ pnpm run check        # typecheck + test + build 全绿后再安装
 以 `link:` 安装进当前 profile，改码后重启 DSH 即生效（不会重装依赖树）：
 
 ```bash
-dsh plugin --profile desktop add ~/DshProject/dsh-connect-qoder
+dsh plugin --profile desktop add ~/DshProject/dsh-connect-qoder-continued
 ```
 
 ### 验证安装
 
 - 打开「设置」（侧边栏那颗齿轮，或 `Cmd/Ctrl + ,`）→ 左侧导航最下方的 **Qoder** → 应看到配置页（国内版 / 国际版两个 tab）。
-- 在该 profile 目录里 `pnpm exec dsh-connect-qoder doctor` 应输出两个区域的 PAT 状态与指纹派生。
+- 在该 profile 目录里 `pnpm exec dsh-connect-qoder-continued doctor` 应输出两个区域的 PAT 状态与指纹派生。
 - 配置 PAT 后，「从 Qoder 刷新」应拉出该区域的真实模型清单；模型选择器出现 `Qoder` / `Qoder Global` 两个分组。
 
 ## 配置
@@ -177,7 +208,7 @@ dsh plugin --profile desktop add ~/DshProject/dsh-connect-qoder
 - **已知不可用的账号会被跳过**：处于限流冷却期内、或凭据已被上游拒绝的成员不参与选择。**从没测过的账号按「默认可用」参与**——刚添加的账号不该因为「还没测」就被排除。
 - **手动选择从不被改写**：池子通过运行时覆盖决定「谁服务」，**不写回你保存的选择**；关掉开关，你选定的账号立刻完全生效。
 - **失败会被记下来**：一次失败会写成该账号的测量（含上游报文中给出的恢复时间），下一个请求直接从可用账号开始，不必每次先撞一遍同一个限流账号。
-- **换号会告诉你**：换号是插件替你做的决定，所以它会说出来——回答开头带一条引用块提示，例如 `> [dsh-connect-qoder] 「450702134816」被限流，已改用池中另一个账号回答。`。提示说的是**失败的那个账号**（你选中的那个），不点名接管者；连换多次只写一条，说的是紧邻换号的那次失败。没换号就一个字都不写。
+- **换号会告诉你**：换号是插件替你做的决定，所以它会说出来——回答开头带一条引用块提示，例如 `> [dsh-connect-qoder-continued] 「acct-demo」被限流，已改用池中另一个账号回答。`。提示说的是**失败的那个账号**（你选中的那个），不点名接管者；连换多次只写一条，说的是紧邻换号的那次失败。没换号就一个字都不写。
 
 ### 这个开关到底控制什么
 
@@ -305,16 +336,16 @@ Qoder 的每日窗口是一个**固定的绝对时刻**：当天 10:00 → 次�
 
 ```bash
 cd ~/.dsh/profiles/desktop
-pnpm exec dsh-connect-qoder doctor    # PAT 来源 + cosy 指纹派生 + pi-ai 代际 + 心跳 + vault 计数（纯本地，不发请求）
-pnpm exec dsh-connect-qoder status    # 每区域凭据来源 + 上游模型目录可达性 + 剩余积分（需 PAT）
-pnpm exec dsh-connect-qoder logout --region cn   # 清除指定区域的 vault 账号与账号池测量副本
-pnpm exec dsh-connect-qoder doctor --json        # 机器可读输出
+pnpm exec dsh-connect-qoder-continued doctor    # PAT 来源 + cosy 指纹派生 + pi-ai 代际 + 心跳 + vault 计数（纯本地，不发请求）
+pnpm exec dsh-connect-qoder-continued status    # 每区域凭据来源 + 上游模型目录可达性 + 剩余积分（需 PAT）
+pnpm exec dsh-connect-qoder-continued logout --region cn   # 清除指定区域的 vault 账号与账号池测量副本
+pnpm exec dsh-connect-qoder-continued doctor --json        # 机器可读输出
 ```
 
 `status` 会真实交换一次 jobToken 并拉取模型目录（随后只读查询一次用量），因此需要对应区域的环境变量或 vault PAT；`doctor` 完全离线。
 
 > **两条实测过的注意事项**：
-> 1. **别用 `node node_modules/dsh-connect-qoder/lib/bin.js` 这种裸路径**——0.3.0 起包名带作用域，软链在 `node_modules/@dmh2002/dsh-connect-qoder`，写旧路径只会得到 `MODULE_NOT_FOUND`（缺的是**入口文件**，不是 peer）。
+> 1. **别用 `node node_modules/dsh-connect-qoder/lib/bin.js` 这种裸路径**——上游 0.3.0 起包名带作用域（软链在 `node_modules/@dmh2002/dsh-connect-qoder`），本分支的包名则是无作用域的 `dsh-connect-qoder-continued`（软链在 `node_modules/dsh-connect-qoder-continued`）。写错路径只会得到 `MODULE_NOT_FOUND`（缺的是**入口文件**，不是 peer）。
 > 2. CLI 依赖宿主提供的 peer 包（`@deepseek-ai/dsh-atomic-write` / `dsh-home-paths`）。本机实测：pnpm 会随包把它们装进 profile 的依赖树，`pnpm exec` 与 npm 装的 tarball 都能跑通。但这**取决于 pnpm 版本与 `auto-install-peers` 配置**——如果在你机器上报 `Cannot find package '@deepseek-ai/dsh-atomic-write'`，那是这一层没装上；设置页与 provider **不受影响**（它们在宿主进程内，宿主自己解析这些名字）。同族 workbuddy 的 issue #47 是同一个形状，其修复方案（宿主优先、按需回落自带实现）适用于本项目，尚未移植。
 
 ## 平台支持
@@ -421,7 +452,11 @@ schemastery（`3.19.0`）还是没换，rc.3 的内容几乎全部来自一个 c
 
 ## 市场收录与展示
 
-本插件声明了可安装的 `dsh.bundle` manifest（`dsh.bundle.patch: ./cordis.patch.yml`），因此可以用 `dsh plugin add` 安装。社区市场通常从 [Awesome DSH Plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin) 注册表同步条目；仓库内的提交草稿位于 [`awesome-dsh-plugin-submission/dingminhua__dsh-connect-qoder.yml`](awesome-dsh-plugin-submission/dingminhua__dsh-connect-qoder.yml)。
+本插件声明了可安装的 `dsh.bundle` manifest（`dsh.bundle.patch: ./cordis.patch.yml`），因此可以用 `dsh plugin add` 安装。社区市场通常从 [Awesome DSH Plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin) 注册表同步条目；仓库内的提交草稿位于 [`awesome-dsh-plugin-submission/Allisam-c__dsh-connect-qoder-continued.yml`](https://github.com/Allisam-c/dsh-connect-qoder-continued/blob/main/awesome-dsh-plugin-submission/Allisam-c__dsh-connect-qoder-continued.yml)。
+
+> 上游停更版已被注册表收录（条目 `dingminhua__dsh-connect-qoder.yml`）。本分支是**另一个条目**，
+> 因为仓库地址不同（注册表按 `owner__repo` 建条目）。两条条目描述的是**同一份代码的不同发布线**，
+> 描述里已写明这一点。
 
 **收录目录规范**（依据 [contributing.md](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/blob/main/contributing.md)）：
 
@@ -435,13 +470,54 @@ schemastery（`3.19.0`）还是没换，rc.3 的内容几乎全部来自一个 c
 - **市场截图**按当前约定由**插件自己仓库根目录的 `screenshots.json`** 声明（本项目声明了 [screenshots.json](screenshots.json)）；注册表的 `data/screenshots.json` 是旧约定下的回退，**不再添加新键**。
 - **GitHub 徽章**由本 README 顶部的 Shields 图片链接生成；**市场图标/占位图**由具体市场的展示规则决定，不是 npm 字段，也不是 README 徽章。
 
+## 从原版迁移
+
+上游停更版是 `dingminhua/dsh-connect-qoder`（npm `@dmh2002/dsh-connect-qoder`），
+本分支是它的续维护版本。**代码基本相同**，但**标识全部独立** —— 这既让两版可以并存，
+也让上游旧配置不会自动继承。
+
+### 哪些东西需要重做
+
+| 项目 | 会不会丢 | 怎么办 |
+| --- | --- | --- |
+| **PAT**（设置页里填的） | ❌ 会 | 设置页重新填一次（**vault 里的那些不用重填**，见下） |
+| **vault 账号**（账号池里加的） | ✅ **不丢** | 无需操作 —— 账号池文件在 `$DSH_HOME`，与设置命名空间无关 |
+| **账号池测量**（可用性 / 排序缓存） | ✅ **不丢** | 无需操作 |
+| **自动签到进度** | ✅ **不丢** | 无需操作 |
+| **模型勾选 / 思考档位 / 上下文档位** | ❌ 会 | 在设置页重新勾一次（可对着旧截图抄） |
+| **积分读数开关 / 刷新间隔 / 活动瓦片开关** | ❌ 会 | 在设置页重新设一次 |
+| **宿主侧模型选择器里的选择** | — | 不受影响（那是宿主的会话状态） |
+
+### 为什么 vault 不用重填、设置要重填
+
+插件把东西放在两个地方：
+
+- **设置命名空间**（`include:dsh-connect-qoder-continued`）—— 存的是**用户偏好**：
+  勾了哪些模型、选了哪档思考、开关打没打开。它按**插件 id** 分桶，所以换了 id 就换了桶。
+- **`$DSH_HOME` 下的文件**（`.qoder-accounts.<region>.json` / `.qoder-pool.<region>.json` /
+  `.qoder-auto-checkin.<region>.json`）—— 存的是**凭据与运行时状态**。这些文件名**没有**
+  插件 id 在里面，所以换分支后**原地继续可用**。
+
+### 迁移步骤
+
+1. **装上本分支**（见[安装](#安装)），**重启该 profile 的 DSH 进程**。
+2. 两版可以并存，所以**不必先卸载上游版**。想彻底只留一个的话：`dsh plugin --profile desktop remove @dmh2002/dsh-connect-qoder`。
+3. 打开「设置 → Qoder」，把 **PAT 重新填一次**（如果你用的是设置页里的 PAT 而不是 vault 账号）。
+4. 重新勾选你要用的模型、选好思考强度与上下文档位。
+5. 账号池里之前加的账号应该**还在**（vault 文件共用）；不在的话重新「添加 PAT」即可。
+
+> **同时装着两版会怎样**：两版的 Loader entry id、设置命名空间、`/plugins/…` 路由、
+> 客户端 bundle 模块 id、样式表归属全部不同，所以**互不干扰** —— 但**模型选择器里会出现
+> 两组同名 provider**（`Qoder` / `Qoder Global` 各两份）。用哪一份取决于会话当前选的是哪个
+> 模型的完整 id。**建议只留一个**：上游版已停更且在当前上游协议下不可用，留着只会让人选错。
+
 ## 已知限制
 
 - 依赖 Qoder 的 cosy 网关与 `sash` 接口（**非官方开放 API**），上游变动后插件可能需要随之调整。协议行为参照 [Zhengyuuuui/qoder2api](https://github.com/Zhengyuuuui/qoder2api)，本项目独立实现，不复制其源码。
 - **每日签到**是 Qoder 面向**个人用户**的运营活动（企业版账号不参与），规则与额度以官方为准；国际版的签到活动要求请求带本机 Qoder 客户端的设备身份，因此**未安装 Qoder 客户端的机器上国际版签到不可用**（插件如实报错，不静默降级）。
 - 图片输入与「可关闭思考」按**已核实**的清单给出：清单外的模型一律不预勾选，因此某些其实可用的模型可能需要你手动勾一次。**图片开关是白名单**——保存过一次选择后，未勾的模型就是关着的；把勾全部取消再保存，它们会保持关闭，不会被默认值重新打开。
 - 模型可用性测试与批量测试**都会发出真实请求**，会消耗少量上游额度；没有「测试已勾选」这类批量按钮，批量动作只作用于你显式勾选进池的账号。
-- **独立 CLI 依赖宿主提供的 peer 包**（`@deepseek-ai/dsh-atomic-write` / `dsh-home-paths`）。本机实测：pnpm 会随包把它们装进 profile 的依赖树，`pnpm exec dsh-connect-qoder …` 与 npm 装的 tarball 都跑得通；但这取决于 pnpm 版本与 `auto-install-peers` 配置，若报 `Cannot find package '@deepseek-ai/dsh-atomic-write'` 就是这一层没装上。provider 注册、设置页与对话**都不受影响**（它们在宿主进程内，宿主负责解析这些名字）。同族 workbuddy 的修复方案（宿主优先、按需回落自带实现）适用于本项目，尚未移植。
+- **独立 CLI 依赖宿主提供的 peer 包**（`@deepseek-ai/dsh-atomic-write` / `dsh-home-paths`）。本机实测：pnpm 会随包把它们装进 profile 的依赖树，`pnpm exec dsh-connect-qoder-continued …` 与 npm 装的 tarball 都跑得通；但这取决于 pnpm 版本与 `auto-install-peers` 配置，若报 `Cannot find package '@deepseek-ai/dsh-atomic-write'` 就是这一层没装上。provider 注册、设置页与对话**都不受影响**（它们在宿主进程内，宿主负责解析这些名字）。同族 workbuddy 的修复方案（宿主优先、按需回落自带实现）适用于本项目，尚未移植。
 
 ## 隐私与截图
 
@@ -459,11 +535,13 @@ schemastery（`3.19.0`）还是没换，rc.3 的内容几乎全部来自一个 c
 - 使用者需遵守 Qoder / 通义灵码的服务条款；因使用本项目产生的任何后果（包括但不限于账号被限制、额度被清空、服务中断），由使用者自行承担。
 - 本项目作者不对任何因使用或滥用本项目产生的直接或间接损失负责。
 - 本项目与阿里巴巴、通义灵码、Qoder、DeepSeek 均无关联，未获其授权或认可；文中出现的名称仅用于描述兼容关系，其商标权利归各自所有。
+- **本分支与原作者及 Qoder 官方均无隶属关系**，是社区第三方维护的衍生作品。
 
 ## 致谢
 
 本项目建立在他人已公开的工作之上，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)：
 
+- [**dingminhua/dsh-connect-qoder**](https://github.com/dingminhua/dsh-connect-qoder)（MIT，Copyright (c) 2026 LaoDing）：**本分支的上游**。本仓库的全部代码、文档与测试均源自该项目的 1.27.1 —— 本分支只做了**改名、文档与说明**层面的改动（见 [CHANGELOG.md](CHANGELOG.md) 的 1.0.0 条目）。原始版权声明完整保留。
 - [**Zhengyuuuui/qoder2api**](https://github.com/Zhengyuuuui/qoder2api)：cosy 协议 wire behavior 的参照实现（编码、签名、会话、指纹、jobToken、SSE 形状、错误分类）。本项目按其行为**独立实现**为 TypeScript，不复制其源码；该仓库未附独立 LICENSE，其 README 声明源自 `wangtufly/QCCG`（GPL-3.0）。
 - [**L0NE-6/Qoder-Daily**](https://github.com/L0NE-6/Qoder-Daily)（MIT）：每日签到的协议参照（`campaigns` / `claim` 形状、幂等判定、国际版设备风控思路）。本项目按其文档与本机实测行为独立实现，不复制其源码。
 - [**dingminhua/dsh-connect-workbuddy**](https://github.com/dingminhua/dsh-connect-workbuddy)（MIT）：插件工程结构、卡片交互模型、loopback shim 模式与 npm 发布工程的基准。
@@ -473,4 +551,4 @@ schemastery（`3.19.0`）还是没换，rc.3 的内容几乎全部来自一个 c
 
 ## License
 
-MIT © LaoDing —— 详见 [LICENSE](LICENSE)。
+MIT —— 原始版权 © 2026 LaoDing，续维护分支版权 © 2026 Allisam-c。详见 [LICENSE](LICENSE)。

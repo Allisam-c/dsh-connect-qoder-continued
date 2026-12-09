@@ -137,7 +137,7 @@ export type QoderCardProps =
  * that is only appended-when-absent would keep the FIRST version for the
  * rest of the session.
  */
-installPluginStyle('dsh-connect-qoder/client.css', QODER_CARD_CSS)
+installPluginStyle('dsh-connect-qoder-continued/client.css', QODER_CARD_CSS)
 
 /** One region's unsaved model edits; switching tabs never drops these. */
 export interface QoderDraft {

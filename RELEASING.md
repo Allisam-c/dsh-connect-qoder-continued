@@ -1,20 +1,27 @@
 # 发布流程（Release Flow）
 
-> 本文档是 `dsh-connect-qoder` 的**唯一权威发布流程**。发布前请通读一遍。
+> 本文档是 `dsh-connect-qoder-continued` 的**唯一权威发布流程**。发布前请通读一遍。
 >
 > 🤖 **由 AI 助手代跑发布时，请先读 [`docs/RELEASE_EXPERIENCE.md`](docs/RELEASE_EXPERIENCE.md)**：
 > 其中 §1 记着一条硬规矩 —— **`npm login` 与 `npm publish` 交给用户在自己的交互式终端执行，
 > AI 不要代跑**。0.4.3 发布当天 AI 试了 4 次全部失败（含用 `script` 伪造 pty），原因是 npm 的
 > 2FA 授权窗口**只有约 5 分钟**，人工往返转述链接赶不上；用户在自己终端跑的那一次 **49 秒**完成。
 > 该文档还记着发布状态的三态判别、`prepack` 会重新构建、以及核验产物的实操坑。
+>
+> ⚠️ **本分支与上游的差异**（读这份文档时先知道）：
+> - **包名无作用域**：`dsh-connect-qoder-continued`，不是 `@dmh2002/…`。所以
+>   `publishConfig.access: "public"` 那条**不再必需**（无作用域包默认公开），但留着也无害。
+> - **版本号从 1.0.0 重新起算**，与上游的 1.27.1 无关 —— 本分支是**另一条发布线**。
+> - **上游的发布经验仍然适用**：本文档与 `docs/RELEASE_EXPERIENCE.md` 里的流程、三态判别、
+>   踩坑记录全部继承自上游，无需重写。
 
 ## 前置条件
 
-- npm 已登录：`npm whoami` 应显示 `dmh2002`（若报 `need auth`，先 `npm login`）。**发布前务必重新敲一次**：token 会在后台被作废，1.3.0 发布前它就已是 401，而 1.2.1 七小时前还用同一枚发成功（见 [`docs/RELEASE_EXPERIENCE.md`](docs/RELEASE_EXPERIENCE.md) §9.1）。
+- npm 已登录：`npm whoami` 应显示 **你本分支用的 npm 账号**（若报 `need auth`，先 `npm login`）。**发布前务必重新敲一次**：token 会在后台被作废，上游 1.3.0 发布前它就已是 401，而 1.2.1 七小时前还用同一枚发成功（见 [`docs/RELEASE_EXPERIENCE.md`](docs/RELEASE_EXPERIENCE.md) §9.1）。
 - 账号若开启 2FA（两步验证）：`npm publish` 时需**在浏览器确认一步**（见第 7 步）。**这一步请在
   自己的交互式终端里做**，理由见 [`docs/RELEASE_EXPERIENCE.md`](docs/RELEASE_EXPERIENCE.md) §1。
-- GitHub 仓库：`https://github.com/dingminhua/dsh-connect-qoder`（默认分支 `main`）。
-- `gh` 已登录且带 `repo` 权限：`gh auth status` 应显示 `Logged in to github.com account dingminhua`、scope 含 `repo`（第 9 步要用）。
+- GitHub 仓库：`https://github.com/Allisam-c/dsh-connect-qoder-continued`（默认分支 `main`）。
+- `gh` 已登录且带 `repo` 权限：`gh auth status` 应显示 `Logged in to github.com account Allisam-c`、scope 含 `repo`（第 9 步要用）。
 
 ## 每次发布的完整步骤
 
@@ -75,12 +82,14 @@ grep -F "THIRD_PARTY_NOTICES.md" package.json   # 应在 files 白名单内
 grep -F "Zhengyuuuui/qoder2api" README.md README.en.md
 grep -F "dingminhua/dsh-connect-workbuddy" README.md README.en.md
 grep -F "dsh-codex-connect" README.md README.en.md   # 唯一的 Apache-2.0 参考项
+grep -F "dingminhua/dsh-connect-qoder" README.md README.en.md   # 本分支的上游，原始版权必须列出
 ```
 
 核对清单：
 
 - [ ] `THIRD_PARTY_NOTICES.md` 在 `package.json` 的 `files` 白名单中，随包分发
 - [ ] README 与 README.en.md 的致谢章节列出全部参考项目及许可证
+- [ ] **本分支的上游 `dingminhua/dsh-connect-qoder`（MIT）在双语 README 的致谢章节与 `THIRD_PARTY_NOTICES.md` §0 中列出**，原始版权声明完整保留
 - [ ] `dsh-codex-connect`（Apache-2.0）的声明义务在 `THIRD_PARTY_NOTICES.md` 中单独履行
 - [ ] 本轮新增/修改的源文件，头部注释标注了参考来源（现有文件都标了）
 - [ ] 若引入了新的 Qoder 相关依赖或复用了他人代码，`THIRD_PARTY_NOTICES.md` 已同步更新
@@ -168,11 +177,15 @@ npm publish
 
 > ⚠️ **`npm publish` 成功退出（exit 0）不等于版本已上线。** 本账号/包可能走 npm 的**暂存发布（staged publishing）**：此时 registry 返回 **`202 Accepted`**，npm 把它当成功（打印 `info ok`、退出码 0），但版本只是进了**暂存区**，**公开的 packument 里看不到**，用户也装不到。
 >
-> **判据**：`npm publish` 只报 `PUT 202` / `info ok`（**没有** `+ @dmh2002/dsh-connect-qoder@X.Y.Z` 那一行），且第 8 步直连核验里 `latest` 仍是旧版本 —— 那就是**待批准**，不是失败。
+> **判据**：`npm publish` 只报 `PUT 202` / `info ok`（**没有** `+ dsh-connect-qoder-continued@X.Y.Z` 那一行），且第 8 步直连核验里 `latest` 仍是旧版本 —— 那就是**待批准**，不是失败。
 >
 > **必须再由维护者用 2FA 批准**：到 npmjs.com 的 **Staged Packages** 标签页点 **Approve**；或在 npm CLI **≥ 11.15.0** 下用 `npm stage approve <stage-id>`。
 
-**作用域包**：`package.json` 的 `name` 是 `@dmh2002/dsh-connect-qoder`，且带 `publishConfig.access: "public"`——**没有这一项，`npm publish` 会按 restricted 报价并可能失败**。发布名与插件在 DSH 内的标识是两件事：`cordis.patch.yml` 的 entry `id`、设置命名空间、`/plugins/dsh-connect-qoder/…` 路由与 CLI 程序名**故意保持不带作用域**（改名会孤儿化老配置）。
+**包名与作用域**：本分支的 `package.json` 的 `name` 是**无作用域**的 `dsh-connect-qoder-continued`——无作用域包默认公开发布，`publishConfig.access: "public"` 留着只是保险（它对无作用域包无害，对作用域包才是必需）。
+
+> ⚠️ **无作用域包名有被抢注的风险**：npm 上的包名是全局唯一且**先到先得**的，一个无人占用的无作用域名可能被别人抢走。发布前若报 `403` / `EPUBLISHCONFLICT`，说明名字已被占——那时要么加作用域（`@<你的 npm 用户名>/dsh-connect-qoder-continued`，并同步改 `cordis.patch.yml` 的 `name` 与 `tsdown.config.ts` 的 `PLUGIN_ID`，后者由 `package.json` 注入所以自动跟随），要么换一个包名。**改包名时必须重跑 `pnpm run check`**：`tests/plugin-id.spec.ts` 会钉住「`PLUGIN_ID` === `package.json` 的 `name`」。
+
+**本分支的 DSH 内标识与包名同名**：`cordis.patch.yml` 的 entry `id`、设置命名空间、`/plugins/dsh-connect-qoder-continued/…` 路由与 CLI 程序名**全都是 `dsh-connect-qoder-continued`**。这与上游不同（上游是 scope 包名 + 无 scope entry id）——**代价是上游老配置不会自动继承**，好处是**两版可以并存安装**。
 
 **打包内容**：`package.json` 的 `files` 字段限定只发布 `lib/`、`icons/`、`docs/assets/`、`docs/PAT.md`、`docs/PRIVACY.md`、`docs/DESIGN.md`、`docs/PROMO_BADGE.md`、`docs/DSH-0.2.1-RC1-FOLLOWUP.md`、`docs/DSH-0.2.2-RC1-FOLLOWUP.md`、`docs/DSH-0.2.2-RC2-FOLLOWUP.md`、`docs/DSH-0.2.2-RC3-FOLLOWUP.md`、`docs/DSH-0.2.2-RC5-FOLLOWUP.md`、`screenshots.json`、`cordis.patch.yml`、README 双语、`CHANGELOG.md`、`THIRD_PARTY_NOTICES.md`、`LICENSE`。`tests/`、`scripts/`、`docs/audit/` 与 `node_modules/` 不会进入发布包——`npm pack --dry-run` 的输出里若出现它们（或任何 `pt-` 样式的字符串），先修再发。
 
@@ -216,14 +229,14 @@ npm pack --dry-run
 ### 8. 验证发布成功
 
 ```bash
-npm view @dmh2002/dsh-connect-qoder --prefer-online version            # 应显示 X.Y.Z
-npm view @dmh2002/dsh-connect-qoder --prefer-online dist-tags.latest   # 应为 X.Y.Z
+npm view dsh-connect-qoder-continued --prefer-online version            # 应显示 X.Y.Z
+npm view dsh-connect-qoder-continued --prefer-online dist-tags.latest   # 应为 X.Y.Z
 ```
 
-**权威验证（必须用这条，绕开本机代理缓存）**——作用域在 registry 路径里要写成 `%2f`：
+**权威验证（必须用这条，绕开本机代理缓存）**——无作用域包名在 registry 路径里**不需要**转义（上游的 `@dmh2002%2F…` 那种写法是作用域包才需要的）：
 
 ```bash
-curl -s --noproxy '*' -H "Cache-Control: no-cache" https://registry.npmjs.org/@dmh2002%2Fdsh-connect-qoder \
+curl -s --noproxy '*' -H "Cache-Control: no-cache" https://registry.npmjs.org/dsh-connect-qoder-continued \
   | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);console.log('latest:',j['dist-tags'].latest);console.log('has X.Y.Z:',!!j.versions['X.Y.Z']);console.log('published:',j.time['X.Y.Z'])})"
 ```
 

@@ -29,7 +29,7 @@ const HEARTBEAT_FORMAT_VERSION = 1
 /** On-disk shape of the heartbeat. */
 export interface QoderHostHeartbeat {
   version: typeof HEARTBEAT_FORMAT_VERSION
-  package: 'dsh-connect-qoder'
+  package: 'dsh-connect-qoder-continued'
   pluginVersion: string
   /** Epoch milliseconds when the host registered the provider. */
   registeredAt: number
@@ -143,13 +143,13 @@ export async function readHostHeartbeat(): Promise<QoderHostHeartbeat | undefine
     if (typeof parsed !== 'object' || parsed === null) return undefined
     const document = parsed as Record<string, unknown>
     if (document['version'] !== HEARTBEAT_FORMAT_VERSION) return undefined
-    if (document['package'] !== 'dsh-connect-qoder') return undefined
+    if (document['package'] !== 'dsh-connect-qoder-continued') return undefined
     const pid = document['pid']
     const registeredAt = document['registeredAt']
     if (typeof pid !== 'number' || typeof registeredAt !== 'number') return undefined
     return {
       version: HEARTBEAT_FORMAT_VERSION,
-      package: 'dsh-connect-qoder',
+      package: 'dsh-connect-qoder-continued',
       pluginVersion: typeof document['pluginVersion'] === 'string' ? document['pluginVersion'] : QODER_CONNECT_VERSION,
       registeredAt,
       pid,
@@ -163,7 +163,7 @@ export async function readHostHeartbeat(): Promise<QoderHostHeartbeat | undefine
 export async function writeHostHeartbeat(): Promise<void> {
   const heartbeat: QoderHostHeartbeat = {
     version: HEARTBEAT_FORMAT_VERSION,
-    package: 'dsh-connect-qoder',
+    package: 'dsh-connect-qoder-continued',
     pluginVersion: QODER_CONNECT_VERSION,
     registeredAt: Date.now(),
     pid: process.pid,

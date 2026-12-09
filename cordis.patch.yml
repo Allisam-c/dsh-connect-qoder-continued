@@ -2,11 +2,16 @@
 # PAT is configured in the plugin's settings card (or via environment
 # variable); no OAuth flow is started by the plugin itself.
 #
-# `id` deliberately stays the unscoped `dsh-connect-qoder`: it is the entry id,
-# the settings namespace (`settingsNamespaceOf`), and the `/plugins/<id>/…`
-# route prefix. Renaming it would silently orphan every existing install's
-# saved config. Only `name` — the package resolved through the profile's
-# node_modules — carries the npm scope.
+# `id` is `dsh-connect-qoder-continued` — the entry id, the settings namespace
+# (`settingsNamespaceOf`), and the `/plugins/<id>/…` route prefix.
+#
+# ⚠️ **续维护分支把它从 `dsh-connect-qoder` 改成了 `dsh-connect-qoder-continued`**：
+# 这是**有意**与上游停更版（原 `@dmh2002/dsh-connect-qoder`）彻底隔离，好让两版
+# 并存安装。代价是原版存过的配置成为孤儿（不在本命名空间下）——迁移办法见
+# README「从原版迁移」一节。
+#
+# `name` 是通过 profile 的 node_modules 解析的**包名**，本分支发布在无作用域的
+# `dsh-connect-qoder-continued` 下。
 - insert:
-    - id: dsh-connect-qoder
-      name: '@dmh2002/dsh-connect-qoder'
+    - id: dsh-connect-qoder-continued
+      name: 'dsh-connect-qoder-continued'

@@ -453,7 +453,7 @@ describe('Qoder shim pool failover', () => {
     const first = chunks[0]!
     expect(typeof first.choices?.[0]?.delta?.content).toBe('string')
     const text = first.choices?.[0]?.delta?.content as string
-    expect(text).toContain('[dsh-connect-qoder]')
+    expect(text).toContain('[dsh-connect-qoder-continued]')
     // 说的是**失败的那个**账号（用户选中的 A），不是接管者 B。
     expect(text).toContain('「A」被限流')
     expect(text).not.toContain('「B」')
@@ -470,7 +470,7 @@ describe('Qoder shim pool failover', () => {
     const resp = await chat(shim, {})
     expect(resp.status).toBe(200)
     const chunks = parseSse(await resp.text()) as Array<{ choices?: Array<{ delta?: Record<string, unknown> }> }>
-    expect(JSON.stringify(chunks)).not.toContain('[dsh-connect-qoder]')
+    expect(JSON.stringify(chunks)).not.toContain('[dsh-connect-qoder-continued]')
   })
 
   it('writes exactly one notice even when several accounts fail in a row', async () => {
@@ -489,7 +489,7 @@ describe('Qoder shim pool failover', () => {
     const resp = await chat(shim, {})
     expect(resp.status).toBe(200)
     const text = await resp.text()
-    const hits = text.split('[dsh-connect-qoder]').length - 1
+    const hits = text.split('[dsh-connect-qoder-continued]').length - 1
     expect(hits).toBe(1)
     // A 被限流 → B 凭证失效 → C 成功：说的是 B（紧邻换号的那次）。
     expect(text).toContain('「B」凭证已失效')
@@ -504,7 +504,7 @@ describe('Qoder shim pool failover', () => {
     const resp = await chat(shim, {})
     expect(resp.status).toBe(200)
     const chunks = parseSse(await resp.text()) as Array<{ choices?: Array<{ delta?: Record<string, unknown> }> }>
-    expect(JSON.stringify(chunks)).not.toContain('[dsh-connect-qoder]')
+    expect(JSON.stringify(chunks)).not.toContain('[dsh-connect-qoder-continued]')
   })
 
   it('reports the failure from the LAST attempt before the swap, not a stale first-attempt reason', async () => {
@@ -596,7 +596,7 @@ describe('Qoder shim pool failover', () => {
     const countNotices = async (): Promise<number> => {
       const resp = await chat(shim, {})
       const text = await resp.text()
-      return text.split('[dsh-connect-qoder]').length - 1
+      return text.split('[dsh-connect-qoder-continued]').length - 1
     }
     // 一次 Agent 回合 = 十几轮调用，每轮都以同样方式换号。
     expect(await countNotices()).toBe(1)
@@ -650,12 +650,12 @@ describe('Qoder shim pool failover', () => {
     })
     const first = await (await chat(shim, {})).text()
     expect(first).toContain('「A」')
-    expect(first.split('[dsh-connect-qoder]').length - 1).toBe(1)
+    expect(first.split('[dsh-connect-qoder-continued]').length - 1).toBe(1)
 
     serving = accountB
     const second = await (await chat(shim, {})).text()
     expect(second).toContain('当日用量已达上限')
-    expect(second.split('[dsh-connect-qoder]').length - 1).toBe(1)
+    expect(second.split('[dsh-connect-qoder-continued]').length - 1).toBe(1)
   })
 
   it('skips a failover candidate the host already knows is excluded', async () => {

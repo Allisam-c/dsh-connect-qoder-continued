@@ -3,6 +3,18 @@
 > 给**在本仓库里干活的人（和 AI 助手）**看的一页。只管两件事：
 > **别把私货带进仓库**、**改完必须验证**。其余流程见 `RELEASING.md`。
 
+> ### 这是社区续维护分支
+>
+> 本仓库是 [`dingminhua/dsh-connect-qoder`](https://github.com/dingminhua/dsh-connect-qoder)
+> （MIT，Copyright (c) 2026 LaoDing）的衍生作品；原作者已宣布停止维护。本分支只做
+> 改名与文档层面的改动，**原始版权声明必须保留**（见 [LICENSE](LICENSE) 与
+> [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) §0）。
+>
+> **本分支的标识**（改这些时**三处必须一起改**）：包名 `dsh-connect-qoder-continued`、
+> Loader entry id / 设置命名空间 `dsh-connect-qoder-continued`、`/plugins/…` 路由前缀
+> `dsh-connect-qoder-continued`。三者**恰好同名**（与同族 `dsh-connect-workbuddy` 同形），
+> 与上游的「scope 包名 + 无 scope entry id」不同 —— 这正是两版能并存的原因。
+
 ## 一、隐私：这是硬约束
 
 **动手前先读 [`docs/PRIVACY.md`](docs/PRIVACY.md)。** 一句话版本：
@@ -30,8 +42,9 @@
 **截图必须先造数据再拍**，遮挡一律用不透明白块或直接换成假值；
 **模糊 / 马赛克 / 半透明色块都不算脱敏**——它们保留了字符宽度与亮暗分布。
 
-> 例外：`dingminhua` 与 `@dmh2002/` 是**公开身份**（GitHub 仓库、npm 作用域、
-> MIT 版权人），必须留在仓库里。规则挡的是「它们之外」的账号数据。
+> 例外：`dingminhua`、`@dmh2002/`、`Allisam-c` 与 `dsh-connect-qoder-continued` 是
+> **公开身份**（GitHub 仓库、npm 作用域/包名、MIT 版权人），必须留在仓库里。规则挡的是
+> 「它们之外」的账号数据。
 
 **提交前跑**：`pnpm vitest run tests/privacy.spec.ts`（CI 也会跑）。
 它挡住的是「又把一个真实邮箱写进 CHANGELOG」这类回退；图片内容它读不了，

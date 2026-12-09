@@ -2,7 +2,7 @@
   <img src="docs/assets/dsh-connect-qoder-usage-card.png" width="640" alt="dsh-connect-qoder settings page: CN / Global tabs with the account pool, credits, daily check-in and automatic failover" />
 </p>
 
-<h1 align="center">dsh-connect-qoder</h1>
+<h1 align="center">dsh-connect-qoder-continued</h1>
 
 <p align="center"><b>Connect Qoder (Lingma CN / international) models to DeepSeek Harness, with an account pool, daily check-in, credit readouts and model management.</b></p>
 
@@ -12,17 +12,43 @@
   <a href="#how-it-works">How it works</a> ·
   <a href="#configuration">Configuration</a> ·
   <a href="#account-pool">Account pool</a> ·
+  <a href="#migrating-from-the-upstream-plugin">Migrating from upstream</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
-  <a href="https://github.com/dingminhua/dsh-connect-qoder/issues">Issues</a>
+  <a href="https://github.com/Allisam-c/dsh-connect-qoder-continued/issues">Issues</a>
 </p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/%40dmh2002%2Fdsh-connect-qoder"><img src="https://img.shields.io/npm/v/%40dmh2002%2Fdsh-connect-qoder?style=flat-square&label=npm&color=cb3837" alt="npm version"></a>
-  <a href="https://www.npmjs.com/package/%40dmh2002%2Fdsh-connect-qoder"><img src="https://img.shields.io/npm/d18m/%40dmh2002%2Fdsh-connect-qoder?style=flat-square&label=downloads&color=cb3837" alt="npm downloads"></a>
-  <a href="https://github.com/dingminhua/dsh-connect-qoder/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/dingminhua/dsh-connect-qoder/ci.yml?branch=main&style=flat-square&label=tests" alt="test status"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/dingminhua/dsh-connect-qoder?style=flat-square" alt="MIT license"></a>
-  <a href="https://github.com/dingminhua/dsh-connect-qoder/stargazers"><img src="https://img.shields.io/github/stars/dingminhua/dsh-connect-qoder?style=flat-square" alt="GitHub stars"></a>
+  <a href="https://www.npmjs.com/package/dsh-connect-qoder-continued"><img src="https://img.shields.io/npm/v/dsh-connect-qoder-continued?style=flat-square&label=npm&color=cb3837" alt="npm version"></a>
+  <a href="https://www.npmjs.com/package/dsh-connect-qoder-continued"><img src="https://img.shields.io/npm/d18m/dsh-connect-qoder-continued?style=flat-square&label=downloads&color=cb3837" alt="npm downloads"></a>
+  <a href="https://github.com/Allisam-c/dsh-connect-qoder-continued/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Allisam-c/dsh-connect-qoder-continued/ci.yml?branch=main&style=flat-square&label=tests" alt="test status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Allisam-c/dsh-connect-qoder-continued?style=flat-square" alt="MIT license"></a>
+  <a href="https://github.com/Allisam-c/dsh-connect-qoder-continued/stargazers"><img src="https://img.shields.io/github/stars/Allisam-c/dsh-connect-qoder-continued?style=flat-square" alt="GitHub stars"></a>
 </p>
+
+> ### ⚠️ This is a community-maintained continuation, not the original author's release
+>
+> The upstream project [`dingminhua/dsh-connect-qoder`](https://github.com/dingminhua/dsh-connect-qoder)
+> (npm `@dmh2002/dsh-connect-qoder`) has announced that it is **no longer maintained**.
+> The stated reason is that Qoder closed the daily check-in for **free** users — which was
+> the plugin's original reason to exist — and that upstream then adjusted its prompts, leaving
+> the plugin unusable against the current upstream protocol.
+>
+> **Why this fork exists**: check-in still works for Qoder **paid** users, and everything else
+> the plugin does (two regional providers, the account pool, automatic failover, credit
+> readouts, model management, the CLI diagnostics) is independent of check-in and has no
+> reason to die with a discontinued upstream.
+>
+> - **Upstream**: MIT, Copyright (c) 2026 LaoDing. This fork is a **derivative work** of it,
+>   also released under MIT, with the original copyright notice preserved (see
+>   [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
+> - **Every identifier in this fork is independent**: the npm package is
+>   `dsh-connect-qoder-continued`, and so are the Loader entry id, the settings namespace
+>   and the `/plugins/…` route prefix — **both versions can be installed side by side**.
+> - **The cost**: configuration saved by the old version (PATs, account pool, model
+>   selections) is **not inherited automatically**, because it lives under a different
+>   settings namespace. See [Migrating from upstream](#migrating-from-the-upstream-plugin).
+> - **This fork is not an official continuation** by the original author or by Qoder, and is
+>   affiliated with neither.
 
 A standalone [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) bundle plugin. It connects your Qoder account's models to the DSH model picker, with an account pool, daily check-in, credit readouts and model management. **The CN and international editions are two parallel providers (`qoder` / `qoder-global`) that can be used at the same time**; the plugin's settings page separates them with tabs.
 
@@ -60,7 +86,7 @@ A standalone [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-ha
 - **Composer credits readout (position is a choice)** — the session input shows `QD CN` / `QD AI` with the serving account's balance (e.g. `QD CN · 92`); clicking it opens a per-account balance table where a row click switches accounts (when the global side has exclusive credit packages, the table grows a SOTA column **left of** Credits: those are a separate pool, spent first only when you pick the model they are tied to, so they are **not** added to the credits figure; when several packages have different purposes their balances are **not summed** — the main cell shows the first package's real balance plus a `+N` overflow marker, with per-package details on hover, because a summed figure corresponds to nothing you can actually spend (issue #43); accounts without a package show “—”, and the whole column — header included — disappears when no package exists) and the header's Settings button opens this plugin's settings page (through the settings shell's own state handle, so the panel lands on this plugin's section in one call; a host without that seat falls back to clicking the sidebar trigger and then the nav row, and only then to the plugin-market page). Gated by the per-region "show credits in the composer" switch (default on, opt-out). **The readout can sit in either of two places** (a per-region dropdown in the card, default unchanged): **the composer toolbar** (`conversation.input.right`, immediately left of the model picker) or **below the composer** (`conversation.composer.dock`, the ambient row where the shell renders its own round / tok-per-sec / token / cache-hit stats). The reason it is a choice: the composer toolbar is a **shared list slot**, so another plugin parking something there can crowd the readout out of sight — switch to "below the composer" if that happens (mirrors workbuddy issue #62). 
 
   <img src="docs/assets/dsh-connect-qoder-composer-credits.png" width="360" alt="The composer credit panel: per-account QD CN balances, a Settings button and the last refresh time" />
-- **CLI diagnostics** — `dsh-connect-qoder doctor|status|logout [--json] [--region cn|global]`: `doctor` reports PAT source, cosy fingerprint derivation, pi-ai generation, host heartbeat liveness, and vault account counts; `status` reports credential source, upstream reachability, and remaining credits; `logout` clears a region's vault accounts and pool measurements. No browser needed.
+- **CLI diagnostics** — `dsh-connect-qoder-continued doctor|status|logout [--json] [--region cn|global]`: `doctor` reports PAT source, cosy fingerprint derivation, pi-ai generation, host heartbeat liveness, and vault account counts; `status` reports credential source, upstream reachability, and remaining credits; `logout` clears a region's vault accounts and pool measurements. No browser needed.
 
 ## How it works
 
@@ -85,11 +111,11 @@ Encoding and signing details (custom alphabet, `n/3` rearrangement, `cosy&<SECRE
 ### From a published package (recommended)
 
 ```bash
-dsh plugin --profile desktop add @dmh2002/dsh-connect-qoder   # Desktop
-dsh plugin --profile web add @dmh2002/dsh-connect-qoder       # Web
+dsh plugin --profile desktop add dsh-connect-qoder-continued   # Desktop
+dsh plugin --profile web add dsh-connect-qoder-continued       # Web
 ```
 
-Then **restart that profile's DSH process** (the host half of a bundle loads at startup). You can also search for `dsh-connect-qoder` in DSH's "Plugin market / Bundles" and install it in one click.
+Then **restart that profile's DSH process** (the host half of a bundle loads at startup). You can also search for `dsh-connect-qoder-continued` in DSH's "Plugin market / Bundles" and install it in one click.
 
 > **Does `dsh` fail with `Cannot find module .../DSH NEXT.app/...`?** That is a stale shim left over from the host's app rename: the app directory moved from `DSH NEXT.app` to `DeepSeek Harness.app`, and `~/.local/bin/dsh` still points at the removed path. Repoint the shim at the CLI entry the new host ships:
 >
@@ -99,13 +125,24 @@ Then **restart that profile's DSH process** (the host half of a bundle loads at 
 >
 > That entry runs `dsh/lib/bin.js` inside `app.asar` via `ELECTRON_RUN_AS_NODE`; the profile is still chosen with `--profile`.
 
-> The npm package name carries the `@dmh2002/` scope. The plugin's **configuration identity inside DSH does not** — the settings namespace, the `/plugins/dsh-connect-qoder/…` routes and the CLI program name all stay `dsh-connect-qoder`, so anyone upgrading from 0.2.0 keeps their saved configuration with no need to re-enter PATs. The settings page's addressing no longer depends on the package name either: it is a `settings.section` keyed by the **unscoped** entry id. But the **browser bundle's module id**, the model-picker label and the package name the Settings button falls back to when jumping into the plugin market are still keyed by the scoped package name; these are injected from `package.json` at build time, so a rename cannot leave them behind.
+> **Identifiers (unlike upstream)**: upstream's npm package carries the `@dmh2002/` scope while its
+> in-DSH configuration identity does not (both are `dsh-connect-qoder`) — which is why upgrading
+> upstream kept your saved configuration. **This fork unified both into `dsh-connect-qoder-continued`**
+> (an unscoped package name, like the sibling `dsh-connect-workbuddy`): the Loader entry id, the
+> settings namespace, the `/plugins/dsh-connect-qoder-continued/…` routes and the CLI program name
+> are now all the same string. That lets **both versions be installed side by side** (upstream uses
+> `@dmh2002/dsh-connect-qoder` + `dsh-connect-qoder`; this fork uses
+> `dsh-connect-qoder-continued` for both), at the cost of not inheriting upstream's old
+> configuration — see [Migrating from upstream](#migrating-from-the-upstream-plugin).
+> The browser bundle's module id, the model-picker label and the package name the Settings button
+> falls back to when jumping into the plugin market are still injected from `package.json` at build
+> time, so a rename cannot leave them behind.
 
 ### From source (development)
 
 ```bash
-git clone https://github.com/dingminhua/dsh-connect-qoder.git
-cd dsh-connect-qoder
+git clone https://github.com/Allisam-c/dsh-connect-qoder-continued.git
+cd dsh-connect-qoder-continued
 pnpm install
 pnpm run check        # typecheck + test + build must all pass first
 ```
@@ -113,13 +150,13 @@ pnpm run check        # typecheck + test + build must all pass first
 Install the repository directory with `link:` so edits take effect after a DSH restart (without reinstalling the dependency tree):
 
 ```bash
-dsh plugin --profile desktop add ~/DshProject/dsh-connect-qoder
+dsh plugin --profile desktop add ~/DshProject/dsh-connect-qoder-continued
 ```
 
 ### Verify the installation
 
 - Open Settings (the gear in the sidebar, or `Cmd/Ctrl + ,`) → the **Qoder** row at the bottom of the left nav → the configuration page appears with its CN / Global tabs.
-- `pnpm exec dsh-connect-qoder doctor`, run inside that profile directory, should print both regions' PAT status and fingerprint derivation.
+- `pnpm exec dsh-connect-qoder-continued doctor`, run inside that profile directory, should print both regions' PAT status and fingerprint derivation.
 - After configuring a PAT, "Refresh from Qoder" should fetch the region's real catalog; the model picker shows `Qoder` / `Qoder Global` groups.
 
 ## Configuration
@@ -174,7 +211,7 @@ One machine often holds several Qoder accounts (several PATs). The **account poo
 - **Known-bad accounts are skipped**: members inside a rate-limit cooldown or with a credential the upstream rejected do not participate. **Never-tested accounts count as usable by default** — a freshly added account should not be excluded because nobody pressed "Test" yet.
 - **Your manual choice is never rewritten**: the pool overrides routing at runtime and never writes back your saved selection; turning the switch off restores your pinned account immediately.
 - **Failures are remembered**: a failed request is stored as that account's measurement (including the reset time the upstream states), so the next request starts from a usable account instead of hitting the same wall again.
-- **A switch is announced**: the swap is a decision the plugin made on your behalf, so it says so — the answer opens with a blockquote notice such as `> [dsh-connect-qoder] "450702134816" was rate-limited; another pool account answered instead.`. The notice names the **account that failed** (your selection), never the one that took over; consecutive swaps produce a single notice naming the failure immediately before the last hop. When nothing was swapped, nothing is written.
+- **A switch is announced**: the swap is a decision the plugin made on your behalf, so it says so — the answer opens with a blockquote notice such as `> [dsh-connect-qoder-continued] "acct-demo" was rate-limited; another pool account answered instead.`. The notice names the **account that failed** (your selection), never the one that took over; consecutive swaps produce a single notice naming the failure immediately before the last hop. When nothing was swapped, nothing is written.
 
 ### What the switch actually controls
 
@@ -302,16 +339,16 @@ Run **inside the profile directory that has the plugin installed** (recommended,
 
 ```bash
 cd ~/.dsh/profiles/desktop
-pnpm exec dsh-connect-qoder doctor    # PAT source + cosy fingerprint + pi-ai generation + heartbeat + vault counts (offline)
-pnpm exec dsh-connect-qoder status    # per region: credential source + upstream model-list reachability + remaining credits (needs PAT)
-pnpm exec dsh-connect-qoder logout --region cn   # clear that region's vault accounts and pool measurements
-pnpm exec dsh-connect-qoder doctor --json        # machine-readable output
+pnpm exec dsh-connect-qoder-continued doctor    # PAT source + cosy fingerprint + pi-ai generation + heartbeat + vault counts (offline)
+pnpm exec dsh-connect-qoder-continued status    # per region: credential source + upstream model-list reachability + remaining credits (needs PAT)
+pnpm exec dsh-connect-qoder-continued logout --region cn   # clear that region's vault accounts and pool measurements
+pnpm exec dsh-connect-qoder-continued doctor --json        # machine-readable output
 ```
 
 `status` really exchanges a jobToken and fetches the model catalog (then reads usage once, read-only), so it needs that region's environment or vault PAT; `doctor` is fully offline.
 
 > **Two things measured on a real machine**:
-> 1. **Do not use a bare path like `node node_modules/dsh-connect-qoder/lib/bin.js`** — as of 0.3.0 the package name is scoped, so the symlink lives at `node_modules/@dmh2002/dsh-connect-qoder`; the old path just gives `MODULE_NOT_FOUND` (a missing **entry file**, not a missing peer).
+> 1. **Do not use a bare path like `node node_modules/dsh-connect-qoder/lib/bin.js`** — upstream's package name has been scoped since 0.3.0 (symlink at `node_modules/@dmh2002/dsh-connect-qoder`), while this fork's package is the unscoped `dsh-connect-qoder-continued` (symlink at `node_modules/dsh-connect-qoder-continued`). The wrong path just gives `MODULE_NOT_FOUND` (a missing **entry file**, not a missing peer).
 > 2. The CLI depends on the host-provided peers (`@deepseek-ai/dsh-atomic-write` / `dsh-home-paths`). Locally, pnpm installs them into the profile's dependency tree, and both `pnpm exec` and an npm-installed tarball work. But that **depends on your pnpm version and `auto-install-peers` setting** — if you see `Cannot find package '@deepseek-ai/dsh-atomic-write'`, that layer did not get installed. Provider registration, the settings page and chat are **unaffected** (they run inside the host, which resolves those names). The sibling workbuddy's issue #47 is the same shape; its fix (host-first, fall back to a built-in copy on demand) applies here too and has not been ported yet.
 
 ## Platform support
@@ -411,7 +448,12 @@ The host moved to `0.2.2-rc.5` (across rc.4 and rc.5). **No runtime code changed
 
 ## Market listing and presentation
 
-The plugin declares an installable `dsh.bundle` manifest (`dsh.bundle.patch: ./cordis.patch.yml`), so `dsh plugin add` works. Community markets usually sync entries from the [Awesome DSH Plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin) registry; the submission draft lives in [`awesome-dsh-plugin-submission/dingminhua__dsh-connect-qoder.yml`](awesome-dsh-plugin-submission/dingminhua__dsh-connect-qoder.yml).
+The plugin declares an installable `dsh.bundle` manifest (`dsh.bundle.patch: ./cordis.patch.yml`), so `dsh plugin add` works. Community markets usually sync entries from the [Awesome DSH Plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin) registry; the submission draft lives in [`awesome-dsh-plugin-submission/Allisam-c__dsh-connect-qoder-continued.yml`](https://github.com/Allisam-c/dsh-connect-qoder-continued/blob/main/awesome-dsh-plugin-submission/Allisam-c__dsh-connect-qoder-continued.yml).
+
+> The discontinued upstream is already listed in the registry (entry `dingminhua__dsh-connect-qoder.yml`).
+> This fork is a **separate entry**, because the registry keys entries by `owner__repo` and the
+> repository address differs. Both entries describe the same codebase on two different release
+> lines; the descriptions say so.
 
 **Registry rules** (per [contributing.md](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/blob/main/contributing.md)):
 
@@ -425,13 +467,62 @@ Market screenshots and GitHub README badges are two different mechanisms:
 - **Market screenshots** are declared, under the current convention, by **`screenshots.json` in this plugin's own repository root** (see [screenshots.json](screenshots.json)); the registry's `data/screenshots.json` is a legacy fallback and takes no new keys.
 - **GitHub badges** come from the Shields image links at the top of this README. **Market icons / placeholders** follow each storefront's own display rules — they are neither an npm field nor a README badge.
 
+## Migrating from the upstream plugin
+
+The discontinued upstream is `dingminhua/dsh-connect-qoder` (npm `@dmh2002/dsh-connect-qoder`);
+this fork is its maintained successor. **The code is essentially the same**, but **every
+identifier is independent** — which is exactly what lets both versions coexist, and also why
+upstream's old configuration is not inherited automatically.
+
+### What has to be redone
+
+| Item | Lost? | What to do |
+| --- | --- | --- |
+| **PAT** (the one typed into the settings page) | ❌ yes | Re-enter it on the settings page (**PATs already in the vault need no re-entry**, see below) |
+| **Vault accounts** (added to the account pool) | ✅ **kept** | Nothing — the account-pool file lives in `$DSH_HOME`, independent of the settings namespace |
+| **Pool measurements** (availability / ordering cache) | ✅ **kept** | Nothing |
+| **Automatic check-in progress** | ✅ **kept** | Nothing |
+| **Model selections / thinking tiers / context tiers** | ❌ yes | Tick them again on the settings page |
+| **Credit-readout switches / poll interval / campaign tiles** | ❌ yes | Set them again on the settings page |
+| **Model choices in the host's model picker** | — | Unaffected (that is host session state) |
+
+### Why the vault survives but the settings do not
+
+The plugin keeps two different kinds of state:
+
+- **The settings namespace** (`include:dsh-connect-qoder-continued`) holds **user preferences**:
+  which models are ticked, which thinking tier, which switches are on. It is bucketed **by plugin
+  id**, so a new id means a new bucket.
+- **Files under `$DSH_HOME`** (`.qoder-accounts.<region>.json` / `.qoder-pool.<region>.json` /
+  `.qoder-auto-checkin.<region>.json`) hold **credentials and runtime state**. Their filenames
+  contain **no plugin id**, so they keep working after the rename.
+
+### Migration steps
+
+1. **Install this fork** (see [Installation](#installation)) and **restart that profile's DSH
+   process**.
+2. Both versions can coexist, so you do **not** have to uninstall upstream first. To keep only
+   one: `dsh plugin --profile desktop remove @dmh2002/dsh-connect-qoder`.
+3. Open "Settings → Qoder" and re-enter your **PAT** (if you used the settings-page PAT rather
+   than a vault account).
+4. Re-tick the models you want and re-pick thinking / context tiers.
+5. Accounts you added to the pool earlier should still be **there** (the vault file is shared);
+   if not, add the PAT again.
+
+> **Running both at once**: the Loader entry id, settings namespace, `/plugins/…` routes, client
+> bundle module id and style-sheet ownership are all different between the two, so they do not
+> interfere — but **the model picker will show two copies of each provider group** (`Qoder` /
+> `Qoder Global`). Which one a session uses depends on the fully-qualified model id it has
+> selected. **Keeping only one is advisable**: the discontinued upstream no longer works against
+> the current upstream protocol, so leaving it installed only invites picking the wrong one.
+
 ## Known limitations
 
 - This depends on Qoder's cosy gateway and `sash` endpoints (**not an official public API**); upstream changes may require plugin changes. The protocol behavior is referenced from [Zhengyuuuui/qoder2api](https://github.com/Zhengyuuuui/qoder2api) and independently implemented here — no source is copied.
 - **Daily check-in** is Qoder's operational campaign for **individual** accounts (organization accounts do not participate); the rules and amounts are the vendor's to change. The international campaign requires the device identity that the local Qoder client provides, so **on a machine without the Qoder desktop client, international check-in is unavailable** (the plugin says so explicitly rather than degrading silently).
 - Image input and "off-able thinking" are offered per a **verified** list: models outside it are never pre-checked, so one that actually works may need a manual check from you. **The image switch is a whitelist** — once you have saved a selection, un-checked models stay off; un-checking everything and saving keeps them off instead of letting the defaults switch them back on.
 - Per-model and batch tests **send real requests** and consume a little upstream credit. There is no "test all checked" button, and batch actions only touch accounts you explicitly checked into the pool.
-- **The standalone CLI depends on host-provided peers** (`@deepseek-ai/dsh-atomic-write` / `dsh-home-paths`). Locally pnpm installs them alongside the package and `pnpm exec dsh-connect-qoder …` works; if your pnpm configuration does not, the CLI reports `Cannot find package …`. Provider registration, the settings page and chat are unaffected — they run inside the host, which resolves those names. The workbuddy fix (host-first, fall back to a built-in copy) applies here and has not been ported yet.
+- **The standalone CLI depends on host-provided peers** (`@deepseek-ai/dsh-atomic-write` / `dsh-home-paths`). Locally pnpm installs them alongside the package and `pnpm exec dsh-connect-qoder-continued …` works; if your pnpm configuration does not, the CLI reports `Cannot find package …`. Provider registration, the settings page and chat are unaffected — they run inside the host, which resolves those names. The workbuddy fix (host-first, fall back to a built-in copy) applies here and has not been ported yet.
 
 ## Privacy & screenshots
 
@@ -449,11 +540,13 @@ Market screenshots and GitHub README badges are two different mechanisms:
 - Users must comply with the Qoder / Lingma terms of service; any consequence of using this project (including account restrictions, quota wipe or service interruption) is borne by the user.
 - The author accepts no liability for any direct or indirect loss caused by using or misusing this project.
 - This project is unaffiliated with Alibaba, Lingma, Qoder, or DeepSeek and is not endorsed or authorized by them; names appear only to describe compatibility, and their trademarks belong to their respective owners.
+- **This fork is affiliated with neither the original author nor Qoder**; it is a community-maintained derivative work.
 
 ## Acknowledgements
 
 This project builds on other people's public work — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md):
 
+- [**dingminhua/dsh-connect-qoder**](https://github.com/dingminhua/dsh-connect-qoder) (MIT, Copyright (c) 2026 LaoDing): **the upstream of this fork**. All code, documentation and tests in this repository come from that project's 1.27.1 — this fork only changed names, documentation and explanatory notes (see the 1.0.0 entry in [CHANGELOG.md](CHANGELOG.md)). The original copyright notice is preserved in full.
 - [**Zhengyuuuui/qoder2api**](https://github.com/Zhengyuuuui/qoder2api): reference implementation of the cosy protocol wire behavior (encoding, signing, sessions, fingerprints, jobToken, SSE shapes, error classification). This project **independently re-implements** that behavior in TypeScript and copies no source code; the repository ships no standalone LICENSE and its README points at `wangtufly/QCCG` (GPL-3.0).
 - [**L0NE-6/Qoder-Daily**](https://github.com/L0NE-6/Qoder-Daily) (MIT): reference for the daily check-in protocol (the `campaigns` / `claim` shapes, idempotency, and the international device-risk idea). This project independently implements it from that documentation plus local measurement, copying no source.
 - [**dingminhua/dsh-connect-workbuddy**](https://github.com/dingminhua/dsh-connect-workbuddy) (MIT): baseline for the plugin engineering layout, card interaction model, loopback shim pattern, and npm publishing workflow.
@@ -463,4 +556,4 @@ This project builds on other people's public work — see [THIRD_PARTY_NOTICES.m
 
 ## License
 
-MIT © LaoDing — see [LICENSE](LICENSE).
+MIT — original copyright © 2026 LaoDing, fork copyright © 2026 Allisam-c. See [LICENSE](LICENSE).

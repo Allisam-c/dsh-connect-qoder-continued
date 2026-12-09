@@ -14,10 +14,16 @@
  *     (`tag.dataset.plugin = <package name>`), so a plugin that wants to be
  *     cleaned up with the rest of its family has to use the same spelling.
  *
- * The Loader entry id (`dsh-connect-qoder`) is a DIFFERENT identifier: it
- * backs the settings namespace and the `/plugins/<id>/…` routes. Tagging
+ * The Loader entry id (`dsh-connect-qoder-continued`) is a DIFFERENT identifier:
+ * it backs the settings namespace and the `/plugins/<id>/…` routes. Tagging
  * styles with it means the Host can never clean them up — it looks for
- * `data-plugin="@dmh2002/dsh-connect-qoder"` and finds nothing.
+ * `data-plugin="dsh-connect-qoder-continued"` and finds nothing.
+ *
+ * ⚠️ **续维护分支的形状变了**：上游是「scope 包名 + 无 scope entry id」，两者
+ * 不同；本分支两者**恰好相同**（无 scope 的 `dsh-connect-qoder-continued`），
+ * 与同族 `dsh-connect-workbuddy` 同形。所以「归属必须用包名而不是 entry id」
+ * 这条理由在本分支不再能从字面差异上看出来 —— 但**规则本身不变**：宿主按
+ * `resolveMeta` → `packageName` 建键认领样式，而那一行 id 就是包名。
  *
  * ## Why the sheet is REFRESHED rather than skipped
  *

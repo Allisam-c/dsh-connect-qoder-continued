@@ -116,6 +116,6 @@ describe('apply() wiring for the model-label seat', () => {
     expect(() => flush()).not.toThrow()
     // The refusal was logged by the module's own handler, which only runs if the
     // catch was in the callback's scope.
-    expect(errors.some(entry => String((entry as unknown[])[0]).includes('[dsh-connect-qoder]'))).toBe(true)
+    expect(errors.some(entry => String((entry as unknown[])[0]).includes('[dsh-connect-qoder-continued]'))).toBe(true)
   })
 })

@@ -48,7 +48,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 }
 
 /** Stable browser-plugin name. */
-export const name = 'dsh-connect-qoder-client'
+export const name = 'dsh-connect-qoder-continued-client'
 
 /** Client services required by the Plugin configuration contribution. */
 export const inject = ['slots', 'locale']
@@ -159,7 +159,7 @@ export function apply(ctx: QoderClientContext): void {
             if (typeof iconDisposer === 'function') disposers.push(iconDisposer)
           } catch (error: unknown) {
             // 图标失败不该带走页面：少一枚品牌标，导航行仍在，外壳回落到默认齿轮。
-            console.error('[dsh-connect-qoder] settings.section.icon failed to register (page still renders):', error)
+            console.error('[dsh-connect-qoder-continued] settings.section.icon failed to register (page still renders):', error)
           }
           return () => {
             for (const dispose of disposers) {
@@ -168,7 +168,7 @@ export function apply(ctx: QoderClientContext): void {
           }
         })
       } catch (error: unknown) {
-        console.error('[dsh-connect-qoder] settings.section failed to register (host provider unaffected):', error)
+        console.error('[dsh-connect-qoder-continued] settings.section failed to register (host provider unaffected):', error)
         return undefined
       }
     }
@@ -208,7 +208,7 @@ export function apply(ctx: QoderClientContext): void {
           ): () => void
         }).register({
           name: 'conversation.input.right',
-          id: 'dsh-connect-qoder-composer-credits',
+          id: 'dsh-connect-qoder-continued-composer-credits',
           order: 4,
           locale: namespace,
           // `settingsScope` rides along so the gate can honor the card's
@@ -221,7 +221,7 @@ export function apply(ctx: QoderClientContext): void {
           }),
         }, ComposerCreditsGate))
       } catch (error: unknown) {
-        console.error('[dsh-connect-qoder] composer credits slot failed to register (host provider unaffected):', error)
+        console.error('[dsh-connect-qoder-continued] composer credits slot failed to register (host provider unaffected):', error)
         return undefined
       }
     }
@@ -253,7 +253,7 @@ export function apply(ctx: QoderClientContext): void {
           ): () => void
         }).register({
           name: 'conversation.composer.dock',
-          id: 'dsh-connect-qoder-stats-credits',
+          id: 'dsh-connect-qoder-continued-stats-credits',
           order: 10,
           locale: namespace,
           inject: () => ({
@@ -264,7 +264,7 @@ export function apply(ctx: QoderClientContext): void {
           }),
         }, ComposerCreditsGate))
       } catch (error: unknown) {
-        console.error('[dsh-connect-qoder] stats credits slot failed to register (host provider unaffected):', error)
+        console.error('[dsh-connect-qoder-continued] stats credits slot failed to register (host provider unaffected):', error)
         return undefined
       }
     }
@@ -279,7 +279,7 @@ export function apply(ctx: QoderClientContext): void {
     const registerModelLabel = (): (() => void) | undefined => {
       /** 失败路径：eager 与 deferred 两种调用共用一处（所以声明在 try 之外）。 */
       const refuse = (error: unknown): undefined => {
-        console.error('[dsh-connect-qoder] model label slot failed to register (host provider unaffected):', error)
+        console.error('[dsh-connect-qoder-continued] model label slot failed to register (host provider unaffected):', error)
         return undefined
       }
       try {
@@ -451,7 +451,7 @@ export function apply(ctx: QoderClientContext): void {
           locale: namespace,
         }, QoderPanelIcon)))
       } catch (error: unknown) {
-        console.error('[dsh-connect-qoder] sidebar panel row failed to register (host provider unaffected):', error)
+        console.error('[dsh-connect-qoder-continued] sidebar panel row failed to register (host provider unaffected):', error)
       }
       try {
         disposers.push(ctx.slots.inject('main' as never, () => (ctx.slots as unknown as {
@@ -465,7 +465,7 @@ export function apply(ctx: QoderClientContext): void {
             : { t, settingsScope, surface: 'page' as const, backToConversation },
         }, QoderCard)))
       } catch (error: unknown) {
-        console.error('[dsh-connect-qoder] sidebar panel page failed to register (host provider unaffected):', error)
+        console.error('[dsh-connect-qoder-continued] sidebar panel page failed to register (host provider unaffected):', error)
       }
       return disposers
     }
@@ -510,7 +510,7 @@ export function apply(ctx: QoderClientContext): void {
       liveDisposers = registerAllSlots()
       try {
         console.info(
-          `[dsh-connect-qoder] registered ${String(liveDisposers.length)} slots `
+          `[dsh-connect-qoder-continued] registered ${String(liveDisposers.length)} slots `
             + `(settings form: ${settingsScope === undefined ? 'none — card is read-only' : 'bound'}, `
             + `sidebar panel: ${sidebarPanelWanted() ? 'on' : 'off'})`,
         )
@@ -689,6 +689,6 @@ export function apply(ctx: QoderClientContext): void {
     }
   } catch (error: unknown) {
     // Degrade silently on the page: the host provider still serves models.
-    console.error('[dsh-connect-qoder] client apply failed:', error)
+    console.error('[dsh-connect-qoder-continued] client apply failed:', error)
   }
 }

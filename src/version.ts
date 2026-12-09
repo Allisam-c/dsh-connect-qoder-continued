@@ -37,4 +37,4 @@ export const QODER_CONNECT_VERSION: string =
 export const QODER_PACKAGE_NAME: string =
   typeof __DSH_QODER_PACKAGE_NAME__ === 'string' && __DSH_QODER_PACKAGE_NAME__ !== ''
     ? __DSH_QODER_PACKAGE_NAME__
-    : 'dsh-connect-qoder'
+    : 'dsh-connect-qoder-continued'

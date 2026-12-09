@@ -193,7 +193,7 @@ describe('openQoderSettingsSection — store 座位', () => {
       schedule: immediate,
     })
     expect(taken).toBe(true)
-    expect(opened).toEqual(['dsh-connect-qoder'])
+    expect(opened).toEqual(['dsh-connect-qoder-continued'])
     // 座位已经答了，就不该再退回去点界面。
     expect(triggerClicks, '座位能走通却还点了侧边栏触发器').toBe(0)
   })
@@ -220,7 +220,7 @@ describe('openQoderSettingsSection — store 座位', () => {
       label: () => 'Qoder', get, onGiveUp: () => {}, schedule: immediate,
     })
     expect(second).toBe(true)
-    expect(opened).toEqual(['dsh-connect-qoder'])
+    expect(opened).toEqual(['dsh-connect-qoder-continued'])
   })
 
   it('不传 sectionId 时用自己的 id，也认调用方的覆盖', () => {
@@ -230,7 +230,7 @@ describe('openQoderSettingsSection — store 座位', () => {
     openQoderSettingsSection({
       label: () => 'X', get: getWithSeat(store), sectionId: 'other-id', schedule: immediate,
     })
-    expect(opened).toEqual(['dsh-connect-qoder', 'other-id'])
+    expect(opened).toEqual(['dsh-connect-qoder-continued', 'other-id'])
   })
 
   it('座位早于 openSection（只有 open）时，仍落到本插件那一行', () => {

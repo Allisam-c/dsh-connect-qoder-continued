@@ -6,6 +6,24 @@
 >
 > 若你对本文件的完整性有疑问或发现遗漏，请提交 issue 或 PR。
 
+## 〇、本分支与上游的关系（先读这一节）
+
+本仓库是 [`dingminhua/dsh-connect-qoder`](https://github.com/dingminhua/dsh-connect-qoder)
+（npm `@dmh2002/dsh-connect-qoder`，**MIT**，Copyright (c) 2026 LaoDing）的**衍生作品**。
+
+- **原作者已宣布停止维护**。停更的公开理由是上游 Qoder 关闭了**免费用户**的每日签到
+  （那正是该插件的最初动机），以及上游随后调整了提示词，导致该插件在当前上游协议下
+  无法继续使用。
+- **本分支的全部代码、文档与测试均源自上游的 1.27.1**。本分支所做的改动限于：
+  改名（包名 / entry id / 路由前缀 / 仓库地址）、版本号重置为 1.0.0、以及文档与说明
+  层面的补充（续维护声明、迁移说明、贡献指南）。**没有引入上游之外的新功能。**
+- **原始版权声明完整保留**（见 [LICENSE](LICENSE)：`Copyright (c) 2026 LaoDing` 与
+  `Copyright (c) 2026 Allisam-c` 并列）。上游以 MIT 发布，MIT 允许复制、修改、再分发，
+  前提是**保留版权与许可声明**——本仓库做到了这一点。
+- **本分支与原作者、与 Qoder 官方均无隶属关系**，是社区第三方维护的作品。
+- 下文「参考项目清单」中列出的上游项目，其参考关系**一并继承自上游**；本分支没有新增
+  任何参考项目。
+
 ## 一、项目缘起
 
 本项目是把 **Qoder（通义灵码国际 / 国内）模型接入 DeepSeek Harness（DSH）** 的独立实现：DSH 官方不提供 Qoder 的 OpenAI 兼容端点，官方 SDK 只是 agent 启动器，因此本项目直接实现 cosy 协议的最小客户端（自定义 Base64、MD5 签名、RSA/AES 会话、指纹派生、jobToken 交换、SSE 增量解析），并参照同作者的 workbuddy 插件工程组织 host↔client 结构。

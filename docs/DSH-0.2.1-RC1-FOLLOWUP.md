@@ -3,7 +3,7 @@
 > 调研日期：2026-10-17
 > 宿主：DSH Desktop `0.2.1-rc.1`（`runtime/primary-runtime/runtime.json` → `desktopVersion`）
 > 插件：`@dmh2002/dsh-connect-qoder` 1.0.0 → 1.1.2（1.1.2 补 rc.2 实测与两套 semver 语义的更正，见 §2.2/§2.2b）
-> 参考：同级仓库 `dsh-connect-workbuddy` 的 [`docs/DSH-0.2.1-RC1-FOLLOWUP.md`](../../dsh-connect-workbuddy/docs/DSH-0.2.1-RC1-FOLLOWUP.md)
+> 参考：同级仓库 `dsh-connect-workbuddy` 的 [`docs/DSH-0.2.1-RC1-FOLLOWUP.md`](https://github.com/dingminhua/dsh-connect-workbuddy/blob/main/docs/DSH-0.2.1-RC1-FOLLOWUP.md)
 > 基线：本机 0.1.7-rc.1 依赖树上 **599 用例通过 / 7 跳过**（`npx vitest run`，32 文件）。
 
 ---

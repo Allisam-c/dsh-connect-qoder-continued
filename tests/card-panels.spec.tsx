@@ -42,7 +42,7 @@ const t: any = (key: string, params?: Record<string, unknown>): string => {
   return [key, ...Object.entries(params).map(([k, v]) => `${k}=${String(v)}`)].join('|')
 }
 
-const USAGE_PATH = '/plugins/dsh-connect-qoder/usage'
+const USAGE_PATH = '/plugins/dsh-connect-qoder-continued/usage'
 
 /** A signed-in usage document, trimmed to what these assertions read. */
 function usageOf(overrides: Record<string, unknown> = {}): Record<string, unknown> {

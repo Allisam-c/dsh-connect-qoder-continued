@@ -2,30 +2,54 @@
 
 本目录存放本项目提交到 [Awesome DSH Plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin) 注册表的**草稿**。正式提交以 PR 形式存在于该仓库，本目录是本地镜像与操作说明。
 
+> ⚠️ **本分支的收录状态与上游不同**：上游 `dingminhua/dsh-connect-qoder` **已被收录**
+> （条目 `dingminhua__dsh-connect-qoder.yml`，PR #7229，2026-10-17 合并）。本分支是
+> **另一个条目** —— 注册表按 `owner__repo` 建条目，而本分支的仓库地址不同。
+> 两条条目描述的是**同一份代码的不同发布线**，描述里已互相说明。
+
 ## 当前状态
 
-- **正式提交**：✅ **已合并** → [PR #7229](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/7229) `Add dingminhua/dsh-connect-qoder (model)`，2026-10-12 16:54 UTC 开，**2026-10-17 07:57 UTC 由 fkysly 合并**，改动只有 `data/plugins/dingminhua__dsh-connect-qoder.yml` 一个文件（+6 行）。上游条目与 PR body 均已落地（`data/plugins/dingminhua__dsh-connect-qoder.yml` 存在、生成版 README 第 1726 行收录，与 `eghrhegpe/dsh-connect-qoder` 同表但实现路线不同）。
-- **历史（评审期，2026-10-12 → 10-17）**：CI `check` + `Submission gate` 持续 pass，`mergeable=MERGEABLE` / `mergeStateStatus=CLEAN`，0 评论、0 review——全绿排队。上游按批合并，队列里长期有 900+ 条开放投稿；近 500 条已合并样本的「创建 → 合并」中位数约 177 小时（7 天半）——本次约 5 天入列后被合。**评审期全程遵守「不重开 PR、不留言催评」**。
-  - 复核提示：`mergeable` 偶发回报 `UNKNOWN`，那是 GitHub 在后台重算合并性，**不是**状态变坏；等几秒重查即回到 `MERGEABLE`（2026-10-17 实测一次）。
-- **条目 yml 与本地草稿逐字节一致**，无需改动：描述里不含数字，插件继续发版不影响条目准确性。PR body 只是自述，**停在 1.0.0 那次快照**（33 个 spec 文件 / 606 用例，其中 `live-intl-session.spec.ts` 是需要真实凭据的实机套件，无环境变量时整文件自跳）——按上面「不重开 PR、不留言催评」的约定，评审期间不再改动 PR 内容。
-- **版本沿革**：首发 `0.3.0`（2026-10-12）→ `0.4.x` / `0.5.x`（全部是修错与对齐同族）→ **`1.0.0`**（2026-10-17，标记稳定期）→ `1.1.x`（适配 DSH 0.2.1 线 + 账号池三项修复）→ **`1.2.0` / `1.2.1`**（2026-10-18，换号可见性、账号选择框搬进设置区、后台积分读走合流）。`0.5.2` 只存在于提交历史里、从未发布，发布前改号为 `1.0.0`（撤回 `v0.5.2` tag、以 `v1.0.0` 重打，历史提交不改写）。
-- **npm 包名**：`@dmh2002/dsh-connect-qoder`。**注意**：无作用域的 `dsh-connect-qoder` 已被他人占用（发布者 `gghskl`，仓库 `hdhgsysh/dsh-connect-qoder`，实为 `eghrhegpe` 那份「读本机登录」的实现，已在注册表内）。本项目是**另一条技术路线**（用户自备 PAT + cosy 网关），因此发布在作用域名下；仓库名与插件在 DSH 内的标识（settings 命名空间、`/plugins/dsh-connect-qoder/…` 路由、CLI 程序名）**不变**。
+- **正式提交**：⏳ **未提交**。本分支的仓库刚建立，需要先满足注册表的前置条件
+  （创建满 1 天、已发布到 npm、带 `dsh-plugin` topic、活跃维护）。上游那条已收录的
+  条目**不受影响** —— 它指向的是上游仓库与上游 npm 包，仍可正常安装。
+- **条目 yml**：`Allisam-c__dsh-connect-qoder-continued.yml`。描述里说明了这是
+  `dingminhua/dsh-connect-qoder`（MIT）的**社区续维护分支** —— 注册表的评审会逐条
+  对照代码核对，**说清来源比含糊其辞更重要**。
+- **npm 包名**：`dsh-connect-qoder-continued`（**无作用域**）。上游是
+  `@dmh2002/dsh-connect-qoder`。两个包名都未被占用，可并存安装。
+- **与上游的标识关系**：本分支的 Loader entry id / 设置命名空间 / `/plugins/…` 路由
+  前缀**都是** `dsh-connect-qoder-continued`，与上游的 `dsh-connect-qoder` **不同** ——
+  所以两版可以并存，互不干扰（详见仓库根目录 README 的「从原版迁移」一节）。
+- **上游的版本沿革**（本分支继承自它）：首发 `0.3.0`（2026-10-12）→ `0.4.x` / `0.5.x`
+  （全部是修错与对齐同族）→ **`1.0.0`**（2026-10-17，标记稳定期）→ `1.1.x`（适配
+  DSH 0.2.1 线 + 账号池三项修复）→ **`1.2.0` / `1.2.1`**（换号可见性、账号选择框搬进
+  设置区、后台积分读走合流）→ … → **`1.27.1`**（2026-11-20，最后一版）。**本分支从
+  `1.0.0` 重新起算**，是一条独立于上游的发布线。
 - **前置要求**（依据 [contributing.md](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/blob/main/contributing.md)）：
   - [x] 仓库 `package.json` 声明 `dsh.bundle` manifest（`dsh.bundle.patch: ./cordis.patch.yml`）
-  - [x] 已发布到 npm（首发 `0.3.0`，映射由 registry 从包的 `repository` 字段自动采集，**条目里不要手写 `npm:` 键，会被校验拒绝**）
-  - [x] 仓库打了 `dsh-plugin` topic（另按本作者同族仓库约定补了 `dsh-plugin-market` / `dsh-plugins`，以及 `deepseek-harness` / `qoder` / `model`）
-  - [x] 仓库创建满 1 天（2026-10-11 创建。现行规则**没有**提交数门槛——历史长短反映开发习惯而非质量，见 contributing 的说明）
+  - [ ] 已发布到 npm（**本分支的首发尚未完成**；条目里**不要手写 `npm:` 键**，会被校验拒绝 —— 映射由 registry 从包的 `repository` 字段自动采集）
+  - [ ] 仓库打了 `dsh-plugin` topic（另按同族仓库约定补 `dsh-plugin-market` / `dsh-plugins`，以及 `deepseek-harness` / `qoder` / `model`）
+  - [ ] 仓库创建满 1 天（2026-12-09 创建）
 - **截图**：声明在**本项目自己仓库**根目录的 [`screenshots.json`](../screenshots.json)（四张实机图：设置卡片 / 模型管理 / composer 积分 / 模型选择器）
 
-## 与已有同名条目的区别（已写进 PR #7229 的 body）
+## 与上游条目的区别（提 PR 时要写进 body）
 
-注册表里已有 `eghrhegpe/dsh-connect-qoder`（npm `@eghrhegpe/dsh-connect-qoder`），它读**本机 Qoder 桌面端登录态**、零配置。本项目：
+注册表里已有两条相关条目：
 
-- 凭据走**官方 PAT**（`pt-…` → jobToken → cosy 签名会话），**不读不写**桌面端本地登录文件；
-- 多账号池（PAT vault）+ 一键签到 + 一键测试 + 自动换号；
-- 逐模型的上游思考档位与上下文档位选择，能力只按上游明确公布的给（未核实一律不预勾）。
+| 条目 | 状态 | 说明 |
+| --- | --- | --- |
+| `dingminhua__dsh-connect-qoder.yml` | ✅ 已收录 | 上游停更版，npm `@dmh2002/dsh-connect-qoder` |
+| `eghrhegpe__dsh-connect-qoder.yml` | ✅ 已收录 | 另一条技术路线：读**本机 Qoder 桌面端登录态**、零配置，npm `@eghrhegpe/dsh-connect-qoder` |
 
-评审对重复条目的规则是「谁更好」而非先来后到；两条描述不同、实现路线不同——提 PR 时把这段差异写清楚即可。
+本分支（第三条）：
+
+- 是**上游那条的续维护分支**，不是另一条实现 —— 凭据仍走**官方 PAT**
+  （`pt-…` → jobToken → cosy 签名会话），**不读不写**桌面端本地登录文件；
+- 保留上游的全部能力：多账号池（PAT vault）+ 一键签到 + 一键测试 + 自动换号、
+  逐模型的上游思考档位与上下文档位选择、活动瓦片、composer 积分读数、命令行诊断；
+- **与上游的不同**：标识全部独立（两版可并存），且在原版停更后继续跟进上游协议变动。
+
+评审对重复条目的规则是「谁更好」而非先来后后；描述不同、来源关系已写清即可。
 
 ## 收录目录规范
 
@@ -48,7 +72,7 @@
 
 ## 更新步骤（改条目内容时）
 
-1. 修改本目录的 `dingminhua__dsh-connect-qoder.yml` 草稿
-2. 在 fork 分支上同步修改 `data/plugins/dingminhua__dsh-connect-qoder.yml`
+1. 修改本目录的 `Allisam-c__dsh-connect-qoder-continued.yml` 草稿
+2. 在 fork 分支上同步修改 `data/plugins/Allisam-c__dsh-connect-qoder-continued.yml`
 3. 重新生成 README（见上）
 4. 推送，PR 自动重跑 CI

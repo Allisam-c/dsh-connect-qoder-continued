@@ -8,6 +8,20 @@ coverage/
 .env.*
 !.env.example
 
+# 本仓库用 pnpm（`pnpm-lock.yaml` 是唯一的锁文件）。npm 的锁文件是**另一套**
+# 依赖树 —— 它一旦被提交，CI 的 `--frozen-lockfile` 就不再是唯一真相，且
+# `pnpm install` 会在两套锁之间反复横跳。npm 缓存目录同理：它落在工作区里时
+# 会被 `tests/privacy.spec.ts` 的「未跟踪但没被 ignore」扫描整个读一遍（那是
+# 上千个二进制 blob，护栏会直接崩掉，而崩掉的原因跟护栏本身无关）。
+package-lock.json
+.npm-cache/
+
+# IDE 配置（IntelliJ / WebStorm 等）。它们描述的是**某个人本机的窗口布局与
+# 索引状态**，不是仓库内容；而 `tests/privacy.spec.ts` 的扫描范围包含未跟踪
+# 文件，所以这类目录留在工作区里会被当成待审内容扫一遍。
+.idea/
+.vscode/
+
 # Scratch directories a human (or an agent) may leave behind while restoring a
 # profile: they hold LOCAL state, not repo sources, and must never be committed.
 # Without this rule `git add -A` picks them up — which is how a 94 KB snapshot

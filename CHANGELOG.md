@@ -2,6 +2,144 @@
 
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 1.0.0 (2026-12-09)
+
+> **本分支是 `dingminhua/dsh-connect-qoder` 的社区续维护分支。** 上游已宣布停止维护；
+> 本条记录的是**改名与定位**这一版的全部改动。代码基线是上游的 **1.27.1**。
+
+### 背景：为什么会有这个分支
+
+上游 `dingminhua/dsh-connect-qoder`（npm `@dmh2002/dsh-connect-qoder`）宣布停更。
+停更的公开理由有两条：
+
+1. **Qoder 关闭了免费用户的每日签到** —— 而那正是该插件的**最初动机**（插件的
+   一键签到功能是它存在的理由）。
+2. **上游随后调整了提示词** —— 导致该插件在当前上游协议下**连用都用不了**。
+
+但插件的其余能力 —— 双区域 provider（`qoder` / `qoder-global`）、PAT 多账号池、
+自动换号、积分读数、模型管理、活动瓦片、命令行诊断 —— **与签到无关**，也不该跟着
+一个已停更的上游一起废弃。Qoder 的**付费用户**签到仍然可用，这部分需求是真实的。
+
+于是本分支接手维护。**上游是 MIT 许可**，允许复制、修改与再分发（前提是保留版权与
+许可声明），本分支据此衍生 —— 原始版权声明完整保留。
+
+### 变更：标识全面独立
+
+**这一版没有改任何运行时逻辑**，改的全是标识与文档。标识必须一起改的是下面这
+**四处**，少改一处就会静默坏掉：
+
+| 位置 | 上游 | 本分支 |
+| --- | --- | --- |
+| npm 包名（`package.json` 的 `name`） | `@dmh2002/dsh-connect-qoder` | `dsh-connect-qoder-continued` |
+| Loader entry id（`cordis.patch.yml` 的 `id`） | `dsh-connect-qoder` | `dsh-connect-qoder-continued` |
+| 设置命名空间（`QODER_SETTINGS_NS`） | `dsh-connect-qoder` | `dsh-connect-qoder-continued` |
+| `/plugins/…` 路由前缀（`status-paths.ts` 的 10 条路径常量） | `/plugins/dsh-connect-qoder/…` | `/plugins/dsh-connect-qoder-continued/…` |
+
+外加几处随包名走的**派生标识**：
+
+- **客户端 bundle 的模块 id** —— `tsdown.config.ts` 的 `PLUGIN_ID` 由 `package.json`
+  的 `name` 注入（`PACKAGE.name`），改包名即自动跟随。**这是必须自动跟随的那一处**：
+  它一旦与包名对不上，花名册配不上行、`graphRows` / `reloadTargets` 永不 invalidate，
+  第二次执行 bundle 抛 `duplicate factory registration`，插件整个「启用失败」
+  （`tests/plugin-id.spec.ts` 钉住了这条不变式）。
+- **样式表归属**（`PLUGIN_STYLE_OWNER`）—— 宿主按 `resolveMeta` → `packageName`
+  认领样式，所以归属必须写**包名**而不是 entry id。
+- **宿主心跳文件里的 `package` 字段**（`src/host-heartbeat.ts`）—— 读的时候要按新名
+  认，否则读到的旧心跳会被当成别人的。
+- **运行时日志与换号通知的前缀** —— `[dsh-connect-qoder]` → `[dsh-connect-qoder-continued]`
+  （`src/client/index.tsx` 的 9 处 `console.error`、`src/shim.ts` 的换号通知帧）。
+  这一条**纯粹是可用性**：日志前缀是用户报障时贴出来的第一段文字，两版混着看会
+  分不清是哪一版。
+- **CLI 程序名**（`package.json` 的 `bin`）与 `src/bin.ts` 的 usage 行。
+
+### 变更：一条上游没有的不变式
+
+上游的形状是「**scope 包名 + 无 scope entry id**」—— 两者**不同**，所以
+`tests/plugin-id.spec.ts` 里有一条独立的不变式：「`PLUGIN_ID` 不能等于 entry id」
+（包名带 `@` 前缀）。本分支的包名**无作用域**，且 entry id 与它**同名**
+（与同族 `dsh-connect-workbuddy` 同形），于是那条不变式**不再成立**。
+
+改法不是删掉那条断言，而是**换成更本质的那一条**：真正的不变式是
+「**`PLUGIN_ID` === `package.json` 的 `name`**」，它与包名带不带 scope 无关。
+另加一条本分支特有的：「**不得退回上游那个旧 id**（`dsh-connect-qoder`）」——
+ 那是本分支真正要防的：不小心改回去就会与停更版撞车（两版不能并存，且老配置串味）。
+
+同理，`tests/style-injector.spec.tsx` 里「`PLUGIN_STYLE_OWNER` ≠ entry id」那条
+断言也换成了「`PLUGIN_STYLE_OWNER` ≠ 上游旧 id」。**规则本身没变**（归属必须写
+包名），只是它的**可观察证据**在本分支不再是「两个字符串不一样」。
+
+### 变更：配置迁移
+
+因为 entry id 变了，**上游旧版存过的配置不会自动继承** —— 它落在
+`include:dsh-connect-qoder` 命名空间下，本分支读的是 `include:dsh-connect-qoder-continued`。
+
+但**不是所有东西都会丢**，这条区分写进了 README 的「从原版迁移」一节：
+
+- **会丢**（用户偏好，按插件 id 分桶）：设置页里填的 PAT、模型勾选、思考强度档位、
+  上下文档位、积分读数开关、刷新间隔、活动瓦片开关。
+- **不会丢**（凭据与运行时状态，在 `$DSH_HOME` 下的文件里，**文件名不含插件 id**）：
+  vault 里的账号、账号池测量缓存、自动签到进度。
+
+换句话说：**账号池里加过的 PAT 不用重填**，只有设置页那一层要重做一次。
+
+### 变更：版本号重置为 1.0.0
+
+上游的发布线到 **1.27.1** 为止。本分支**从 1.0.0 重新起算** —— 它是一条**独立的
+发布线**，不是上游的续号。理由：npm 上 `1.28.0` 这类版本号会让人误以为它是上游的
+后续版本，而实际上它连上游的 `1.0.0` 都不是同一个东西（标识全不同）。从 `1.0.0`
+起算更诚实，也更符合「本分支从头维护」的语义。
+
+### 变更：文档
+
+- **README 双语**：标题、徽章（npm 版本 / downloads / stars / CI 状态 / license 全部
+  指向本仓库）、安装命令、仓库地址；顶部加了**续维护声明**（含停更原因、本分支的
+  存在理由、与上游及 Qoder 官方的关系声明）；新增**「从原版迁移」**一节
+  （哪些会丢、哪些不会、迁移步骤、并存安装的注意事项）。
+- **`THIRD_PARTY_NOTICES.md`**：新增 §0「本分支与上游的关系」，写明衍生关系、
+  MIT 合规依据、原始版权保留。
+- **`LICENSE`**：版权行改为 `Copyright (c) 2026 LaoDing (original project)` +
+  `Copyright (c) 2026 Allisam-c (continued fork)` **并列**。
+- **`AGENTS.md`**：顶部加了「这是社区续维护分支」与「三处标识必须一起改」的说明。
+- **`RELEASING.md`**：前置条件（npm 账号、仓库地址、`gh` 账号）、registry 核验命令、
+  作用域段落全部按新包名改写；新增**无作用域包名被抢注的风险**说明与应对
+  （加作用域要同步改 `cordis.patch.yml` 的 `name`，`PLUGIN_ID` 会自动跟随）。
+- **`docs/PRIVACY.md`**：公开身份白名单加上 `Allisam-c` 与 `dsh-connect-qoder-continued`。
+
+### 变更：其它
+
+- **`.gitignore`**：加 `package-lock.json` 与 `.npm-cache/`。本仓库用 pnpm
+  （`pnpm-lock.yaml` 是唯一锁文件），npm 的锁文件是另一套依赖树；npm 缓存目录落在
+  工作区里时会被 `tests/privacy.spec.ts` 的「未跟踪但没被 ignore」扫描整个读一遍
+  （上千个二进制 blob，护栏会直接崩掉，而崩掉的原因与护栏本身无关）。
+- **`awesome-dsh-plugin-submission/`**：条目草稿改名为
+  `Allisam-c__dsh-connect-qoder-continued.yml`，描述改为「上游的社区续维护分支」；
+  目录 README 改写为描述本分支的收录状态（上游那条已收录，本分支待首发 npm 后再提）。
+
+### 验证
+
+- `pnpm run typecheck` 全绿（`tsconfig.json` + `tsconfig.client.json`）。
+- `pnpm run test` 全绿：**1505 例通过 / 20 跳过**（68 个 spec 文件）。
+- `pnpm run build` 通过（`lib/index.js` ESM 290.58 kB + `lib/client.js` CJS 503.93 kB）。
+- `pnpm exec vitest run tests/privacy.spec.ts` 全绿（27 例），**在 build 之后**跑的 ——
+  护栏要扫 `lib/`，因为它随 npm 包发布，源码注释会原样进去。
+
+### 已知限制（本版）
+
+- **未在真机上验证过**：本分支只做了标识与文档层面的改动（没有一行运行时逻辑变更），
+  但**换标识本身就是有风险的动作** —— 客户端 bundle 的模块 id、样式归属、心跳字段
+  三处都靠「包名 == 某个常量」这条隐式约定连着。首次安装后请确认设置页能打开、
+  模型能进选择器、`doctor` 能报出心跳。
+- **上游的停更原因之一（提示词变更）在本分支同样存在**：本分支**没有**修复它 ——
+  本版只改名，不动协议层。如果上游协议确实变了，那需要的是一次**功能性的**跟进，
+  属于本分支 1.1.0 之后的事。
+- **老配置需要手工迁移**，见 README「从原版迁移」。
+
+---
+
+以下为**上游 `dingminhua/dsh-connect-qoder` 的原始更新日志**（从 1.27.1 往回）。
+它们描述的是上游那条发布线，与本分支的版本号**无关** —— 本分支 1.0.0 之后的条目
+才是本分支自己的。
+
 ## 1.27.1 (2026-11-20)
 
 > **修 issue #48：上游 `code 147`（付费资源包余额不足）被误判成凭据失效，界面显示
@@ -290,15 +428,15 @@
     分桶独立属预期，不影响正确性。
 
 - **专属积分列不再把用途不同的包相加（issue #43）。**
-  - **症状**：国际版同一账号下发两个包 —— SOTA 专属 1960（绑 Sonus）与极致专属
-    500（绑另一个模型），面板主列显示 **2460**。这个数不对应任何能花出去的额度：
-    用 Sonus 时超出 1960 的部分会掉回通用积分（当时为 0 → 直接充值提示）。两笔钱
+  - **症状**：国际版同一账号下发两个包 —— SOTA 专属 1,888（绑 Sonus）与极致专属
+    88（绑另一个模型），面板主列显示 **1,976**。这个数不对应任何能花出去的额度：
+    用 Sonus 时超出 1,888 的部分会掉回通用积分（当时为 0 → 直接充值提示）。两笔钱
     各绑各的模型、不能互换，悬停里逐包明细本来是对的，只有主列的汇总数算错了语义。
   - **为什么当时选了合计**：issue #38 在「合计 / 按包分行」之间选了合计，理由是
     列宽只有 56px、分行会让一个账号占三四行。但那个决定建立在「多个同类包」的
     假设上，上游这次从 1 个变 2 个、且用途不同，才暴露出「合计 = 一个花不掉的数」。
   - **修法**（issue 建议里的 D 方案）：主列显示**主包（第一个有余额的包）自己的
-    真实余额 + `+N`** 溢出标记（本例 `1,960+1`），逐包明细留在悬停；悬停那行
+    真实余额 + `+N`** 溢出标记（本例 `1,888+1`），逐包明细留在悬停；悬停那行
     「共 N 个专属包」不再带合计数字。宽度仍在 56px 预算内（四位数 + 两字符），
     不占额外行，又保证「一个数字对应一件真事」。双语 locale 的 `dedicatedMultiple`
     文案一并去掉 `{remaining}` 占位。
@@ -309,7 +447,7 @@
   `tests/adapter.spec.ts`（compat 开 affinity 头）、`tests/shim.spec.ts`（头透传
   为 `chatStream` 的 `sessionId`）、`tests/upstream.spec.ts`（同一 sessionId 两轮
   写进同一个 `session_id`，其余 ID 每轮换新）；`tests/composer-billing.spec.tsx`
-  从「合计 1,000」改为钉住 `1,960+1` / `888+1` 与悬停无合计。
+  从「合计 1,000」改为钉住 `1,888+1` / `888+1` 与悬停无合计。
 - `pnpm run check` 全绿：**1496 通过 / 12 跳过**（比 1.25.3 多 6 条）。
   `tests/privacy.spec.ts` 27 条全绿。
 
@@ -3892,7 +4030,7 @@ rc.3 的客户端改动全部是增量的，且都落在本插件用不到的地
   现在回答会带上一条提示：
 
   ```
-  > [dsh-connect-qoder] 「450702134816」被限流，已改用池中另一个账号回答。
+  > [dsh-connect-qoder] 「acct-demo」被限流，已改用池中另一个账号回答。
   ```
 
   实现（`src/failover-notice.ts` + `src/shim.ts` + `src/index.ts:712`）：
@@ -4213,7 +4351,7 @@ pi-ai 从 1.3.0 回落到 1.1.0 是同一 `^1.1.0` 范围重新解析的结果�
     | --- | --- |
     | PAT 换令牌 | ✅ 成功（姓名可读，`hasOauthToken: true`） |
     | 模型目录 | ✅ 15 个模型，`qfmodel` 在列 |
-    | 积分（sash 面） | ✅ `userQuota {total:300, used:0, remaining:300}` + `addOnQuota {total:200}`，`isQuotaExceeded: false` |
+    | 积分（sash 面） | ✅ `userQuota {total:888, used:0, remaining:888}` + `addOnQuota {total:88}`，`isQuotaExceeded: false` |
     | **对话（chat 面）** | ❌ `HTTP 403 {"code":"110","message":"Billing daily count exceeded"}` |
     | 换 `efficient` 重试 | ❌ **同一个 110** —— 证明与模型 key 无关 |
 
@@ -4224,7 +4362,7 @@ pi-ai 从 1.3.0 回落到 1.1.0 是同一 `^1.1.0` 范围重新解析的结果�
     3. `onServingFailure` 把上游原文**丢掉了**（参数写成 `_message`），落盘的记录只剩一句结论 —— 实测那条 `credential-rejected` 记录**连 `message` 字段都没有**，卡片因此只能空口指控，而真相就在被丢掉的那串字符里。探针路径早就带原文（`redactUpstreamText`），**两条路径写同一个文件却只有一个带**。
   - **危害不止文案难听**：`credential-rejected` 在账号池里是**无条件永久排除**（`exclusionOf` 刻意不看冷却期，理由写在注释里：令牌被拒，等也没用）。这个理由对 `105` 成立、对 `110` 恰好相反 —— 一个明天自动恢复的账号被踢出池且**不自愈**，同时被要求去做一件根本无效的事（换 PAT）。
   - **修法**：新增 `classifyFailure(status, detail)` —— **业务码优先于 HTTP 状态，认不出的码才回落状态**（`TOKEN_EXPIRE` 这类字符串码、非 JSON 的 body、空 body 全部维持原行为，真被拒的那一侧不能被改坏）；`businessCodeOf` 把上游两种写法（`"110"` 与裸数字 `110`）归一，取不到就返回 `undefined`，**绝不猜**；官方码表按族补全（配额 / 请求 / 瞬时）；SSE 信封与 `chatStream` 两条真路径接入；`onServingFailure` 的那段内联字面量抽成模块级纯函数 `liveRequestProbe`，**带上脱敏后的原文**。
-  - **修好误判后暴露出第二个错（同轮改掉）**：110 正确落到 `out-of-credit` 档之后，既有文案是「积分不足 / Not enough credits」—— **而这个账号实测还有 500 积分、`isQuotaExceeded: false`**。`110` 说的是「当日用量**次数**」，与余额无关；照发就是第二句自相矛盾的话（0.4.1 刚为第一句发过补丁）。改成「用量已达上限 / Usage limit reached」，排除芯片与「池里没有可用账号」的提示语**同口径**（否则同一张卡片上两个词指同一件事）。带恢复时刻的那格也去掉了「积分包」这个限定 —— 恢复时刻也可能来自上游的重置句子，写死来源就是编造。
+  - **修好误判后暴露出第二个错（同轮改掉）**：110 正确落到 `out-of-credit` 档之后，既有文案是「积分不足 / Not enough credits」—— **而这个账号实测还有 888 积分、`isQuotaExceeded: false`**。`110` 说的是「当日用量**次数**」，与余额无关；照发就是第二句自相矛盾的话（0.4.1 刚为第一句发过补丁）。改成「用量已达上限 / Usage limit reached」，排除芯片与「池里没有可用账号」的提示语**同口径**（否则同一张卡片上两个词指同一件事）。带恢复时刻的那格也去掉了「积分包」这个限定 —— 恢复时刻也可能来自上游的重置句子，写死来源就是编造。
   - **现场复核（改动后打真实上游）**：同一条请求现在报 `kind=quota-exhausted`，不再是 `auth`。
   - **测试 +27（515 → 542）**：`tests/upstream.spec.ts` +17（逐字锚定现场抓到的 `HTTP 403 {"code":"110","message":"Billing daily count exceeded"}`；整族码覆盖；`105` 仍判 auth；认不出的码回落；**六条真路径全部端到端钉住**），`tests/index.spec.ts` +6（`liveRequestProbe` 的映射、原文必带、空原因不写成空串、**PAT 不落盘**、内容策略与不可映射 kind 不写池），`tests/locales.spec.ts` +4（渲染后的实际文字，不是 key 名）。
   - **真接线是六条，不是两条 —— 这是本轮最该诚实记下的一句。** 第一稿只给 `chatStream` 的非 200 分支和 SSE 信封补了端到端测试，**忘了还有四个调用点同样只按状态分类却一个测试都没有**（换令牌 `/jobToken`、积分主路径 `/me/usage`、签到 `/campaigns/**`、模型列表 `/model/list`）。改完那四处之后做了「退化回只看状态」的变异：前两个与信封都立刻被接住，而**模型列表那条跑出的是全绿** —— 又一个漏掉的接线。补上 `fetchModels` 钉住它之后，六个调用点各自退化**都**被对应测试接住。教训还是同一个：分判据（`classifyFailure`）写得再准，**只要有一条真路径没接线，全量测试照样绿**。
@@ -4278,7 +4416,7 @@ pi-ai 从 1.3.0 回落到 1.1.0 是同一 `^1.1.0` 范围重新解析的结果�
     | sash / 额度（积分、签到） | `/api/v1/jobToken/exchange` 的 `token` | ❌ 401 TOKEN_EXPIRE | ✅ 200 |
 
     国内版两族**等价**，所以这个差异在国内版永远看不出来 —— 这就是它反复查不出来的原因，也是「模型能用、只有积分读不到」这个奇怪组合的来源。
-  - **更早的两处误判**（记在这里，因为它们塑造了排查路径）：先把 401 归因为「PAT 失效」，再归因为「国际版 sash 不开放该账号」。两者都被矩阵证伪 —— 截图显示网页端有 300 套餐 + 100 资源包积分，且换一枚新令牌后 sash 全线 200。
+  - **更早的两处误判**（记在这里，因为它们塑造了排查路径）：先把 401 归因为「PAT 失效」，再归因为「国际版 sash 不开放该账号」。两者都被矩阵证伪 —— 截图显示网页端有 888 套餐 + 88 资源包积分，且换一枚新令牌后 sash 全线 200。
   - **修法**：`QoderSessionHolder` 增加 `sashToken` / `sashExpireAtMs`；`exchangeJobToken` 里**额外**换一次 `/api/v1/jobToken/exchange`，`jobTokenGet`（用量）与 `sashRequest`（签到/活动）的 Authorization 改用它，chat / cosy 那一族原样不动。
     - **必须在交换处 `await`**：放后台的话，紧接着的第一次读积分会带着空令牌去，拿到一个**与「真被拒」无法区分**的 401（实测：第一次 401、第二次 200）。这个坑本轮真实踩到了。
     - **body 键是 `personal_token`**：`personal_access_token`（eghrhegpe/dsh-connect-qoder 用的拼写）在当前上游回 **400 BadRequest**，两个区域都是。

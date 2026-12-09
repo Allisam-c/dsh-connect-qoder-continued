@@ -710,7 +710,7 @@ export function createQoderAdapter(options: QoderAdapterOptions): QoderAdapter {
     // 策略对象传下去 —— 宿主的 `resolveBackoff` 会拒绝 `initialDelayMs: 0`。
     retryPolicy: resolveRetryPolicy(
       options.retryPolicy,
-      options.retryPolicyPath ?? 'dsh-connect-qoder retryPolicy',
+      options.retryPolicyPath ?? 'dsh-connect-qoder-continued retryPolicy',
     ),
     // issue #35：宿主读这个表来定 `defaultMaxTokens`（见 `liveMaxTokens`）。
     // 空 Map = 所有模型都拿不到输出上限，三个下游一起落空。
