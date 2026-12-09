@@ -67,9 +67,10 @@
 
 ## 五、图标来源与商标说明
 
-本项目的插件图标（`icons/dsh-connect-qoder-128.png`、`icons/dsh-connect-qoder-64.png`，以及 `src/client/icon.ts` 中内联的 base64 副本）是 **LaoDing 插件家族通用的 LD 品牌标**（蓝紫渐变圆角磁贴 + 白色字标），与 `dsh-connect-trae` / `dsh-connect-workbuddy` 的图标**字节一致**——家族约定：图标标识「这是同一家族的插件」，产品区分由卡片标题、描述与配色承载。该美术作品由本作者原创，随本项目 MIT 许可分发。
+本项目的插件图标（`icons/dsh-connect-qoder-128.png`、`icons/dsh-connect-qoder-64.png`，以及 `src/client/icon.ts` 中内联的 base64 副本）是 **本分支自绘的「QD」字母标**：暖米色圆角磁贴（`#F0EEE6`）+ 陶土橙衬线字母（`#D97757`）。它**不是**上游 LaoDing 家族通用的 LD 品牌标——本分支的包名、entry id 与路由前缀都已独立，图标也据此区分，避免与上游停更版在插件列表里混淆。该美术作品由本分支作者原创，随本项目 MIT 许可分发。
 
 - **0.2.0 曾用过 Qoder 桌面客户端的应用图标本体**（从 `/Applications/Qoder.app/…/application-icons/qoder-dark.png` 降采样），属**指示性使用**；0.3.0 起已改回家族 LD 标，**不再随包分发任何第三方美术作品**。
+- **1.0.0 / 1.0.1 沿用家族 LD 标**；之后的版本替换为上述 QD 标。
 - **商标**：`Qoder`、`通义灵码` 名称与各自图标是厂商的商标，本项目仅在描述兼容关系的意义上使用其名称，不表示 Qoder 官方出品、背书或授权；相关权利归各自所有。
 - **可替换性**：替换图标只需重新生成 `icons/` 下两个 PNG 并同步 `src/client/icon.ts` 的 data URI（见该文件头部注释），不影响任何代码逻辑。
 

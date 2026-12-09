@@ -27,10 +27,10 @@
   `1.0.0` 重新起算**，是一条独立于上游的发布线。
 - **前置要求**（依据 [contributing.md](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/blob/main/contributing.md)）：
   - [x] 仓库 `package.json` 声明 `dsh.bundle` manifest（`dsh.bundle.patch: ./cordis.patch.yml`）
-  - [ ] 已发布到 npm（**本分支的首发尚未完成**；条目里**不要手写 `npm:` 键**，会被校验拒绝 —— 映射由 registry 从包的 `repository` 字段自动采集）
-  - [ ] 仓库打了 `dsh-plugin` topic（另按同族仓库约定补 `dsh-plugin-market` / `dsh-plugins`，以及 `deepseek-harness` / `qoder` / `model`）
-  - [ ] 仓库创建满 1 天（2026-12-09 创建）
-- **截图**：声明在**本项目自己仓库**根目录的 [`screenshots.json`](../screenshots.json)（四张实机图：设置卡片 / 模型管理 / composer 积分 / 模型选择器）
+  - [x] 已发布到 npm（`dsh-connect-qoder-continued@1.0.1`，2026-12-09，OIDC 直发；条目里**不要手写 `npm:` 键**，会被校验拒绝 —— 映射由 registry 从包的 `repository` 字段自动采集）
+  - [x] 仓库打了 `dsh-plugin` topic（已同时带 `dsh-plugin-market` / `dsh-plugins` / `deepseek-harness` / `qoder` / `model`）
+  - [ ] 仓库创建满 1 天（2026-12-09 00:53 UTC 创建，**2026-12-10 08:53 北京时间**后提交才过 CI）
+- **截图**：声明在**本项目自己仓库**根目录的 [`screenshots.json`](../screenshots.json)（六张实机图：设置卡片 / 积分卡 / 模型管理 / 活动徽章 / composer 积分 / 模型选择器）
 
 ## 与上游条目的区别（提 PR 时要写进 body）
 
