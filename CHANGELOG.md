@@ -99,7 +99,24 @@
 
 上游说的是三件清楚的事：**在排队**（`isQueued:true`）、**等 30 秒**
 （`retryAfterSeconds:30`）、**这条线路没东西可服务**（`serviceAvailable:false` +
-`queueCount:0`）。插件却报了一次**终结性的 502**。三个独立缺陷叠在一起：
+`queueCount:0`）。插件却报了一次**终结性的 502**。
+
+> **这一节的证据来自一次「临时诊断」**：在插件里加了一条把每次真实请求失败的
+> 上游原文落盘的代码（`$DSH_HOME/.qoder-diagnose.log`），跑通宿主路径后拿到：
+>
+> ```json
+> {"at":"2026-12-09T04:19:21.811Z","region":"cn","kind":"rate-limited","status":403,
+>  "code":"10605","retryAfterMs":30000,
+>  "queue":{"isQueued":true,"queueCount":0,"queueType":"p2","retryAfterSeconds":30,
+>           "serviceAvailable":false},
+>  "message":"上游信封错误: HTTP 403 {"code":"403","message":"{\"code\":\"10605\",…}"}
+> ```
+>
+> 这条记录把三件事钉死了：① 上游的**外层 `code` 是 `"403"`**（用户看到的 `"4xx"` 是
+> 插件自己的净化产物，不是上游写的）；② **内层业务码是 `10605`**（排队）；③
+> `queueCount:0` + `serviceAvailable:false` = 上游整体限流。**诊断代码已在本版移除。**
+
+三个独立缺陷叠在一起：
 
 #### 缺陷 1：剥信封时被「非 JSON 前缀」卡住（排队证据全部读不到）
 
@@ -170,11 +187,34 @@ if (/\b5\d\d\b/.test(statusSource)) return "SERVER";
 `tests/index.spec.ts` 新增一条钉住这个不变式 —— kind 变了而池的判定没变，是两处
 独立的事实，不是巧合。
 
-#### 顺带澄清：等还是不等
+#### 缺陷 4：整体限流时**不**等，于是那 30 秒白等（issue #30 的闸门被推翻）
 
-「上游整体拒服务」（`serviceAvailable:false`）时插件**不**按申报时长白等
-（issue #30 的闸门）：队列里一个人都没有，那 30 秒不是「轮到你」的时刻。这条
-保持不变 —— 剩下能做的只有**等上游自己恢复**，而宿主的 429 重试阶梯正好干这件事。
+issue #30 当初的判断是：「`serviceAvailable:false` 时队列里一个人都没有，那 30 秒
+只是下次探活的最早时间，等它不会让请求前进一步」，于是设了一道
+`!upstreamUnavailableOf(error.queue)` 的闸门 —— 不等、直接失败。
+
+**2026-12 的实测推翻了它。** 那条诊断记录是 `serviceAvailable:false` +
+`queueCount:0` + `retryAfterSeconds:30`，而**同一个 PAT、同一个模型**在几十秒后
+又能正常作答（直连 15 个模型全通，`dfmodel` 也在内）—— 那 30 秒确实是「上游会放行」
+的最早时刻，不是白等。
+
+上游 provider 的对照表写得更直接：`serviceAvailable:false` ⇒ "this lane has
+nothing to serve" ⇒ **honour Retry-After once, then stop and name the lane**
+（等一次，然后停下并点名这条线路）。同族的 `dsh-connect-workbuddy` 对这一档也是
+「等一次」。
+
+**改法**：去掉那道闸门 —— `isQueued:true` 时**一律**按申报时长等一次。
+
+「每轮都白等一次」的担心（`queueWaited` 是请求内局部变量，宿主每次重试都是新请求）
+说的是**无限**放大；改成「等一次、仍失败就交回宿主」之后，**一次用户请求最多白等
+一次** —— 正是上游建议的形状。
+
+「用户已达上限、怎么等都没用」那一档不由 `serviceAvailable` 区分：上游在那种情况
+会回**别的 `subCode`**（workbuddy 侧对应 `6022 user_limit`），而那种信封**不会**给
+`isQueued:true` —— 所以这条判据仍然成立。
+
+**池的判定不变**（`unavailable` / `queued` 那两档照旧）—— 变的只是**请求路径等不
+等**。
 
 ### 变更：版本号重置为 1.0.0
 

@@ -289,10 +289,13 @@ had plainly said "come back in 30 seconds", yet the user got a terminal failure.
 Reporting it as 429 / rate limiting lets the host retry on its own ladder.
 
 > **Still two distinct cases**: when upstream is **refusing service overall**
-> (`serviceAvailable:false`, nobody in the queue), the plugin does **not** sit out the
-> stated duration — those 30 seconds are not the moment your turn comes. All that is
-> left is to wait for upstream to recover, and the most valuable thing the plugin can do
-> is **not misreport it as "your credential is broken"**.
+> (`serviceAvailable:false`, nobody in the queue), the plugin **waits for the stated
+> duration once** and resends — those 30 seconds are the earliest moment upstream
+> will serve again (measured: the same PAT and the same model answered normally a
+> few dozen seconds later). If it still fails, the failure goes to the host, whose
+> 429 retry ladder keeps waiting. **A single user request waits at most once**, so it
+> never amplifies. And the most valuable thing the plugin can do is **not misreport
+> it as "your credential is broken"**.
 
 ### Ranking rules (who serves when the pool is on)
 

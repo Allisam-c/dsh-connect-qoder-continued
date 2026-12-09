@@ -1140,7 +1140,9 @@ describe('排队/限流必须让宿主判成可重试（2026-12 现场）', () =
   })
 
   it('排队失败写给宿主的文案要让宿主判成 RATE_LIMIT（可原地重试）', async () => {
-    const shim = await startShim({ upstream: upstreamDownstream() })
+    // 这一组只测**文案分类**，所以把排队等待关掉（`queueWaitMaxMs: 0`）——
+    // 否则每次都要真等 30 秒，等的是「等上游放行」那条路（下面另有用例测它）。
+    const shim = await startShim({ upstream: upstreamDownstream(), queueWaitMaxMs: 0 })
     const resp = await chat(shim, {})
     const body = await resp.text()
     const message = /"message":"([^"]*)"/.exec(body)?.[1] ?? body
@@ -1150,7 +1152,7 @@ describe('排队/限流必须让宿主判成可重试（2026-12 现场）', () =
   it('上游整体拒服务（serviceAvailable:false）也要判成 RATE_LIMIT', async () => {
     // 这一档与「排队中」不同：队列里一个人都没有，是上游在限流。但**处置相同**
     // —— 都可重试，且都**不是**凭据问题。
-    const shim = await startShim({ upstream: upstreamDownstream() })
+    const shim = await startShim({ upstream: upstreamDownstream(), queueWaitMaxMs: 0 })
     const resp = await chat(shim, {})
     const body = await resp.text()
     expect(body).not.toMatch(/(?<![\\w.])401(?!\d)(?!\.\d)/u)
@@ -1158,7 +1160,7 @@ describe('排队/限流必须让宿主判成可重试（2026-12 现场）', () =
   })
 
   it('排队失败不得被宿主判成 AUTH（那会把好账号永久踢出池）', async () => {
-    const shim = await startShim({ upstream: upstreamDownstream() })
+    const shim = await startShim({ upstream: upstreamDownstream(), queueWaitMaxMs: 0 })
     const resp = await chat(shim, {})
     const body = await resp.text()
     const message = /"message":"([^"]*)"/.exec(body)?.[1] ?? body
@@ -1166,7 +1168,7 @@ describe('排队/限流必须让宿主判成可重试（2026-12 现场）', () =
   })
 
   it('排队失败的 HTTP 状态用 429（宿主认它，且它本就是「稍后重试」）', async () => {
-    const shim = await startShim({ upstream: upstreamDownstream() })
+    const shim = await startShim({ upstream: upstreamDownstream(), queueWaitMaxMs: 0 })
     const resp = await chat(shim, {})
     // 非流式路径才有状态码；走 SSE 时是流内错误帧，此时断言文案即可。
     if (resp.status !== 200) expect(resp.status).toBe(429)
@@ -1291,20 +1293,51 @@ describe('issue #29：排队时 shim 自己等掉申报的时长，再交给宿�
   // 队列里一个人都没有（`queueCount: 0`），那 30 秒只是下次探活的最早时间，
   // 等它不会让请求前进一步；而 `queueWaited` 是请求内局部变量，宿主每次重试
   // 都是新请求 ⇒ 每轮都白等一次。
-  it('上游整体拒服务（serviceAvailable: false）时不等，原样交给宿主', async () => {
+  //
+  // ⚠️ **2026-12 修订**：上面那条判断被上游的现行行为推翻了。实拍（付费账号、
+  // CN 区、`mmodel_latest`）：上游回的是
+  //
+  //   {"code":"10605","message":"{\"isQueued\":true,\"modelKey\":\"mmodel_latest\",
+  //    \"queueCount\":0,\"queueType\":\"p2\",\"retryAfterSeconds\":30,
+  //    \"serviceAvailable\":false,\"subCode\":\"RESOURCE_LIMIT\",\"waitTime\":30}"}
+  //
+  // 而**同一个 PAT、同一个模型**在几十秒后又能正常作答 —— 也就是说那 30 秒确实是
+  // 「上游会放行」的最早时刻，不是「白等」。同族的 `dsh-connect-workbuddy` 对这一档
+  // 的处置也是「按 Retry-After 等一次」；上游 provider 的对照表写得更直接：
+  // `serviceAvailable:false` ⇒ "this lane has nothing to serve" ⇒
+  // **honour Retry-After once, then stop and name the lane**。
+  //
+  // 「每轮都白等一次」的担心靠 `queueWaited` 解决不了（它是请求内局部变量，宿主
+  // 每次重试都是新请求）—— 但那说的是**无限**放大。改成「等一次、仍失败就交回
+  // 宿主」之后，**一次用户请求最多白等一次**，这正是上游建议的形状。
+  it('上游整体限流（serviceAvailable: false）时也按申报时长等一次', async () => {
     const calls: number[] = []
-    const failures: string[] = []
     const shim = await startShim({
       upstream: queuedThenOk(120, calls, { queueCount: 0, serviceAvailable: false }),
-      onServingFailure: (_id, kind) => { failures.push(kind) },
     })
     const resp = await chat(shim, {})
+    // 上游放行了 ⇒ 宿主看到 200，而不是一次失败。
+    expect(resp.status).toBe(200)
+    expect(calls).toHaveLength(2)
+    expect(calls[1]! - calls[0]!).toBeGreaterThanOrEqual(110)
+  })
+
+  it('整体限流等完仍失败就交回宿主（一次请求最多白等一次，不无限放大）', async () => {
+    const calls: number[] = []
+    const upstream = {
+      chatStream: async () => {
+        calls.push(Date.now())
+        throw new QoderUpstreamError(
+          'transient', 'still limited', 403, '10605', 60,
+          { isQueued: true, queueCount: 0, queueType: 'p2', retryAfterSeconds: 0.06, serviceAvailable: false },
+        )
+      },
+    } as unknown as QoderUpstreamClient
+    const shim = await startShim({ upstream, queueWaitMaxMs: 1_000 })
+    const resp = await chat(shim, {})
     expect(resp.status).toBe(502)
-    // 关键：一次都没有重发，也没有把 120ms 等掉。
-    expect(calls).toHaveLength(1)
-    // 失败仍然按「排队证据 + 整体不可用」交给池子（由 liveRequestProbe 记成
-    // `unavailable`，而不是 `queued`）。
-    expect(failures).toEqual(['transient'])
+    // 两次：第一次 → 等 → 重发；第二次仍限流 ⇒ 交回宿主，**不再等**。
+    expect(calls).toHaveLength(2)
   })
 
   it('申报值超过上限时不等待，原样交给宿主（不做「只等一半」）', async () => {
