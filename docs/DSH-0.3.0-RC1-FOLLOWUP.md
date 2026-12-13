@@ -25,8 +25,11 @@
 | peer 范围覆盖 `0.3.0-rc.1` | 🔴 标准语义判 false —— 第五支 `>=0.3.0-rc.1 <0.4.0-0` 必须补 | **补分支**（已做） |
 | 版本基线测试 `tests/dsh-line.spec.ts` | 🟡 `0.3.0-rc.1` 还躺在排除表里 | **移入放行表**（已做） |
 | 开发依赖树 | 🟡 钉在 0.2.2-rc.5；pi-ai 覆盖曾误取 1.10.0 | **整线升 0.3.0-rc.1、pi-ai 对齐宿主实际的 1.9.0**（已做） |
+| 宿主路由准入（注册表那条安全说明） | 🟡 说明建议的 `connection.requestRejection` **在 0.2.2-rc.2 就被删了**；现行入口是 `webServer.register` 的 `auth` 策略 + 宿主的 `webserver/authorize` 钩子，而缺省已是 `required` | **显式写 `auth: 'required'` + 声明 `engines.dsh` 下界 0.2.2-rc.2**（见 §九） |
 
-回归：`pnpm run check` 全绿（**1535 通过 / 18 跳过**，typecheck 双树 + build）。
+真机：维护者在 0.3.0-rc.1 桌面端 `link:` 实测通过（§8.4 末）。
+
+回归：`pnpm run check` 全绿（**1540 通过 / 18 跳过**，typecheck 双树 + build）。
 
 ---
 
@@ -43,11 +46,25 @@
 | `@earendil-works/pi-ai` | 1.3.0 | **1.9.0** |
 | `@deepseek-ai/dsh-client-ui-settings-plugins` | 0.2.2-rc.5 | **不存在**（npm 上也停在 0.2.2-rc.5） |
 
-> **0.3.0 没有官方插件升级指南可读**：asar 内
-> `@deepseek-ai/dsh/docs/upgrade-guide/` 最新只到 `v0.2.1-alpha.1`（559 个 md 里
-> 没有任何 `v0.3.0*` 目录）。所以本轮判据全部来自**装机产物本身**：类型破坏由
-> `tsc` 报出，行为变化由逐字提取的宿主原文比对。前几轮那种「先读指南再逐条核对」
-> 的路子这次不存在。
+> **0.3.0 线上只有一份指南，且与本插件无关**：asar 内
+> `@deepseek-ai/dsh/docs/upgrade-guide/` 共 **278 个指南目录**，覆盖
+> `v0.1.7-rc.2` 到 **`v0.3.0-alpha.1`**；`v0.3.0` 线只有
+> `v0.3.0-alpha.1/client-ui-rewind-removed` 一条，讲的是移除
+> `@deepseek-ai/dsh-client-ui-rewind` 那个实验性 bundle——本插件既不装它也不在
+> `cordis.patch.yml` 里插 `id: rewind` 行，**不受影响**。
+> 本轮判据因此仍主要来自**装机产物本身**：类型破坏由 `tsc` 报出，行为变化由逐字
+> 提取的宿主原文比对。
+>
+> 本版本用得上的是**前几条**（§二/§三/§四 的判据都从这些来）：
+> `v0.2.2-rc.5/pi-image-resize-defaults`、`v0.2.3-alpha.4/pi-ai-1-9-model-catalog`、
+> `v0.2.2-alpha.2/pi-ai-request-image-count`。另两条与本节末尾的准入改动直接相关，
+> 记在 §九：`v0.2.2-rc.2/connection-page-peer`、`v0.2.1-alpha.3/plugin-engines-dsh`。
+>
+> ⚠️ **本文件初版（提交 `69ee0c2`）在这里写过一句错话**：「最新只到
+> `v0.2.1-alpha.1`，没有任何 `v0.3.0*` 目录」。前半句错在只打印了每行的
+> `md.slice(0, 40)`，把 278 条按字典序截断成了看着像全表的前缀——结论正好把
+> `connection-page-peer` 这条**最该读的指南**漏掉了。教训：**清单类结论要打印
+> 计数与末项**，否则「没找到」和「打印被截断」在输出里长得一模一样。
 
 ### 1.1 为什么 rc.1 就动手，不等 GA
 
@@ -277,6 +294,8 @@ function failedResponse(message, response) {
 | `装机夹具仍与 app.asar 一致` | 夹具四段（含 `transportCode`）与本机宿主逐字比对；读不到 asar 时**跳过而不是红** |
 | `SlotCore is not a constructor` → 12 例转绿 | 座位基数断言跑的是真宿主 bundle，不是手写替身 |
 | usage 两读法（`host-usage-parsing.spec.ts` 5 例） | 1.9.0 原文仍读得出 `cacheRead`；双重计数仍是错的；缺字段仍回到修复前形状 |
+| `每条路由都显式声明 auth: required —— 不靠宿主默认值`（§9.3） | 10 条注册全带 `auth`。写它之前先跑过一次：改代码前 10 个 `undefined` **当场红**，这才算证过缺陷存在 |
+| `engines.dsh` 那组 4 例（`dsh-line.spec.ts`） | 下界=准入生效版（0.2.2-rc.2 放行、rc.1 与 0.2.1 线拒绝）、上界仍咬住 0.4.x/1.0.x、声明形状是宿主读得懂的非空字符串、标准语义与 `includePrerelease` 两套读法在实测宿主上一致 |
 
 **变异检验**（证明新用例非空转）：把 `ERROR_MAP['quota-exhausted'].status` 从 `429`
 临时改成 `403`（也就是「照搬上游状态码」那个诱人但错的做法），parity 用例立刻
@@ -296,8 +315,10 @@ function failedResponse(message, response) {
 - **不做 `EMPTY_RESPONSE` 适配**。它只在 `status === void 0` 时可能命中，而本
   插件每条失败路径都回一个 ≥400 的响应，`response` 由 pi-ai 带回来。留着夹具里
   的枚举位是为了下次宿主改动时**先看到**。
-- **不碰 HTTP 路由的宿主准入层**（`connection.requestRejection` /
-  `connection.admit`）。这是 dshmarket 披露项，独立于本轮，用户已决定另开 PR。
+- **~~不碰 HTTP 路由的宿主准入层~~**：本条初版写的是「独立于本轮，另开 PR」，实际
+  做在了同一版里（§九）。**没有**接 `connection.requestRejection` /
+  `connection.admit`——前者已被宿主删除，后者是凭据提供方的入口，都不是路由开关。
+  改的是显式 `auth: 'required'` + `engines.dsh` 下界，判据与代价见 §九。
 
 ---
 
@@ -353,10 +374,14 @@ CI 上没有宿主，自检退化为跳过。
   合成一份；新增 §五 那条 parity 用例。
 - `scripts/extract-host-classifier.mjs`：模式化定位、形态排除源形副本、多命中同文
   校验、平台无关的 `source.app`。
+- 准入（§9.3）：`tests/web-status.spec.ts` 新增 `auth: 'required'` 注册断言
+  （`CapturedEntry` 随之带 `auth?`），`tests/dsh-line.spec.ts` 新增 4 例 +
+  `enginesDsh()` / `hostAdmitsEngines()` 两个读清单的辅助函数（后者**逐字对齐**
+  `dsh-app-boot` 的 `semver(v, range, { includePrerelease: true })`，不是我们自己的近似）。
 
 ### 8.3 回归
 
-`pnpm run check`（typecheck 双树 + 1535 例 + build）全绿，
+`pnpm run check`（typecheck 双树 + **1540 通过 / 18 跳过** + build）全绿，
 `pnpm install --frozen-lockfile` 通过，
 `DSH_ASAR=… node scripts/extract-host-classifier.mjs --check` 与装机宿主一致。
 
@@ -388,3 +413,100 @@ CI 上没有宿主，自检退化为跳过。
    （§三 第 3 点那条新约束的真机面）。
 4. **签到与积分瓦片**：`/plugins/dsh-connect-qoder-continued/…` 那 10 条路由在
    0.3.0 的 webServer 上仍通（宿主换了 web 层版本，路由前缀本身没动）。
+
+**真机结果（2026-12-13，维护者在 0.3.0-rc.1 桌面端实测）**：上述四项全过，结论原话
+是「没问题，插件可用」。`link:` 装的正是仓库里的 `lib/`，所以这一条同时覆盖了
+「构建产物与源码一致」这个只有真机能证的点。
+
+---
+
+## 九、路由准入（dshmarket 安全说明的那一条）
+
+注册表作者在 `a70dd66571` 里给本插件留的说明是：**注册了 webServer 路由且未接入
+DSH 宿主准入层、亦未将 `engines.dsh` 限定为 `>=0.2.3`**。本节是实测结论与处理。
+
+### 9.1 说明里建议的 API 在当前宿主上**已经不存在**
+
+建议原文写的是 `connection.requestRejection` / `connection.admit`。装机 asar 的
+`v0.2.2-rc.2/connection-page-peer` 指南把这一条逐字列在**移除清单**里：
+
+> Connection 移除 BrowserAuth、`authorizeIndex`、`authenticatedUrl`、
+> `requestRejection`、`ConnectionRequestRejection`、`peer(id)`、
+> `createPeer.socketOwned`、`ConnectionAdmission` 与 `admitConnection`。
+> ……使用 `admit` 替代 `requestRejection`。
+
+`requestRejection` 早在 0.2.2-rc.2 就被删了，`admit` 则是 **Provider 侧**给
+`connection.authentication` 注册凭据用的（第 5 条），不是插件给自家 HTTP 路由开门。
+**照说明去接 `requestRejection` 只会接到一个 `undefined`。** 准入的现行入口是下面这个。
+
+### 9.2 真正的准入层在哪：`webserver/authorize` + `auth` 策略
+
+装机 asar 里两处原文：
+
+```js
+// @deepseek-ai/dsh-host-webserver/lib/index.js
+authPolicy(auth, request) {
+  return typeof auth === "function" ? auth(request) : auth ?? "required";
+}
+authorize(request, auth) {
+  const policy = this.authPolicy(auth, request);
+  if (policy === "deny") return { kind: "deny", status: 403 };
+  const admission = this.ctx.bail(this, "webserver/authorize", request, policy)
+    ?? (policy === "anonymous" ? { kind: "allow" } : { kind: "deny", status: 503 });
+  if (admission.kind === "allow") {
+    if (policy === "required" && admission.peer === void 0) return { kind: "deny", status: 503 };
+    if (admission.peer?.signal.aborted) return { kind: "deny", status: 401 };
+    …
+```
+
+```js
+// @deepseek-ai/dsh-client-connection/lib/index.js
+ctx.on("webserver/authorize", (request, policy) => {
+  const facts = { ...request, url: request.url.href };
+  if (!this.isTrustedRequest(facts)) return { kind: "deny", status: 403 };   // Host/Origin 来源围栏
+  if (policy === "anonymous") return { kind: "allow" };
+  const admission = this.authentication.authenticate(facts);                 // Cookie / Token 认证
+  return "rejection" in admission ? { kind: "deny", status: admission.rejection } : …
+});
+```
+
+三条结论：
+
+1. **缺省即受保护**：`authPolicy` 的 `auth ?? "required"` 意味着不写 `auth` 的注册
+   从 0.2.2-rc.2 起就落在 `required` 上——不是「公开」。本插件那 10 条路由一直没写
+   `auth`，所以在 ≥0.2.2-rc.2 的宿主上**早已**走这条准入链（真机能读到积分即是证据）。
+2. **但 `required` 在 <0.2.2-rc.2 的宿主上没有任何含义**：那批宿主的 webServer 没有
+   `auth` 这个字段、也没有 `webserver/authorize` 这个 bail 钩子。说明里那句「未做
+   权限校验」对**这批**宿主是成立的——这才是它真正指向的风险。
+3. 准入由**宿主**统一做，插件不该自建第二套：我们原先在 handler 里手写的那层
+   loopback / Origin 判定（见 `src/web-status.ts` 的写路由 403）与宿主的来源围栏
+   重叠，但**不等价**——它只看 Origin，不做 Cookie/Token 认证。留着它是纵深，
+   不是替代品。
+
+### 9.3 处理：显式声明 + 抬高宿主下限
+
+- **`src/web-status.ts` 的 `mount()` 显式写 `auth: 'required'`**。功能上是 no-op
+  （默认本来就是它），写下来要的是两件事：意图进代码而不是留在注释里，以及
+  `tests/web-status.spec.ts` 的注册断言从此能守住它——哪天宿主翻默认值、或有人新加
+  一条忘了带策略的路由，测试先红。**没有**改成 `connection.admit`：那是 Provider
+  注册凭据的入口（§9.1），不是路由开关。
+- **`package.json` 新增 `engines.dsh: ">=0.2.2-rc.2 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0"`**，
+  即说明里的「限定宿主版本」那条补救。下界取 **0.2.2-rc.2** 而不是作者建议的
+  `0.2.3`：`0.2.3` 是那条线第一个 **GA** 号，而 `0.2.2-rc.2/3/4/5` 都**已经有**准入层
+  （§9.2）——把它们排除掉等于让整条 0.2.2 线（含本轮之前的实测基线 rc.5）的用户
+  白装一版，换不来任何安全增量。上界**必须**写：宿主的兼容门禁在读到 `engines.dsh`
+  时**只看它**（`v0.2.1-alpha.3/plugin-engines-dsh`："an own `engines.dsh` range decides
+  alone and those peers are ignored"），peer 里那条 `<0.4.0-0` 从此不再兜底。
+  逐元组分分支的理由与 peer 完全同源（预发布元组规则），`tests/dsh-line.spec.ts`
+  里那四条新用例把「下界=准入生效版」「上界仍咬人」「两套读法一致」钉住。
+- **代价要说清**：`engines.dsh` 生效后，0.1.7 / 0.2.0 / 0.2.1 线的宿主**不再被宿主
+  门禁放行**，即便 peer 范围还写着它们。这是有意的——那批宿主上我们的路由是公开的，
+  而它们也拿不到 0.2.2+ 的其它前提。真要支持它们得靠**宿主版本无关**的自建鉴权，
+  那是另一件事，不在本轮。
+
+### 9.4 注册表那条说明可以移除了
+
+`a70dd66571` 的原文是「后续若接入 `connection.requestRejection` / `connection.admit`
+**或限定宿主版本**，欢迎再提 PR 移除该提示」。走的是第二个条件（限定宿主版本），
+外加把默认策略写成显式声明。提 PR 时建议顺带说明 §9.1——`requestRejection` 这个
+API 名在现行宿主上已经不存在，留着会引导下一个插件作者去接一个 `undefined`。

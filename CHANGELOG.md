@@ -13,9 +13,12 @@
 前四轮（0.2.1-rc.1 → 0.2.2-rc.5）里，宿主要么只换 `dsh-*` 的包号、要么动的面与本
 插件无关。这一轮 **cordis 4.1.0→4.2.0、schemastery 3.19.0→3.20.0、pi-ai
 1.3.0→1.9.0 三条底座同时换线**（本机 `app.asar` 内 382 个 `@deepseek-ai/dsh*`
-全为 `0.3.0-rc.1`，asar sha256 `a9d03513…38ced1`），而且 asar 里**没有任何
-`v0.3.0` 插件升级指南**——最新只到 `upgrade-guide/v0.2.1-alpha.1`。于是判据只能来自
-装机产物本身：类型破坏由 `tsc` 报出，行为改动由逐字提取的宿主原文比对。
+全为 `0.3.0-rc.1`，asar sha256 `a9d03513…38ced1`），而 asar 里 `v0.3.0` 线**只有
+一条**插件升级指南（`upgrade-guide/v0.3.0-alpha.1/client-ui-rewind-removed`，讲的是
+移除一个本插件不装的实验性 bundle）。278 个指南目录覆盖到
+`v0.2.3-alpha.4 / v0.3.0-alpha.1`，本版本用得上的是**前几条**（见
+§「准入」与 FOLLOWUP §九）。所以判据仍以**装机产物**为主：类型破坏由 `tsc` 报出，
+行为改动由逐字提取的宿主原文比对。
 
 ### 破坏一：`ResolvedPiAiProviderProfile` 新增必填 `requestImageBudgetCount`
 
@@ -103,9 +106,47 @@ constructor`」，12 例红。
 证据文件（`tests/privacy.spec.ts` 判死），改为从「应用目录那一格」起截，得到
 平台无关的 `DeepSeek Harness/resources/app.asar`。
 
+### 安全：接入宿主路由准入（注册表那条说明的处置）
+
+`awesome-dsh-plugin` 作者在 `a70dd66571` 给本插件留了一句「注册了 webServer 路由且
+未接入 DSH 宿主准入层、亦未将 `engines.dsh` 限定为 `>=0.2.3`」，并说「后续若接入
+`connection.requestRejection` / `connection.admit` 或限定宿主版本，欢迎再提 PR 移除」。
+实测之后有两点必须先纠正，否则照着做会做错：
+
+- **`connection.requestRejection` 在当前宿主上不存在**。装机 asar 的
+  `upgrade-guide/v0.2.2-rc.2/connection-page-peer` 把它连同 `authorizeIndex`、
+  `peer(id)`、`admitConnection` 一起列进**移除清单**，替代者是 `admit`——而 `admit`
+  属于 `connection.authentication` 的**凭据提供方**接口，不是「给我的 HTTP 路由开门」。
+  照原话去接，接到的是 `undefined`。
+- **真正的准入层是 `webserver/authorize` + 注册的 `auth` 策略，且缺省已是 `required`**：
+  `dsh-host-webserver` 的 `authPolicy` 是 `auth ?? "required"`，决策由
+  `dsh-client-connection` 挂在 `webserver/authorize`（bail 模式）上——先 Host/Origin
+  来源围栏（不过就 403），再走 Cookie/Token 认证；`required` 而拿不到 peer 则 503。
+  本插件那 10 条路由一直没写 `auth`，在 ≥0.2.2-rc.2 的宿主上**本来就在这条链后面**
+  （真机能读到积分即是证据）。风险只剩一件：**低于 0.2.2-rc.2 的宿主没有这套钩子**，
+  在那批宿主上路由确实是公开的。
+
+处理（两条都不引入新行为，只把前提写进契约）：
+
+- `src/web-status.ts` 的 `mount()` 显式带 `auth: 'required'`。功能上是 no-op（默认
+  就是它），要的是「意图进代码」+ `tests/web-status.spec.ts` 的注册断言从此守得住：
+  宿主改默认值、或有人新增一条忘了带策略的路由，测试先红，而不是等用户被抓。
+- `package.json` 新增 `engines.dsh: ">=0.2.2-rc.2 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0"`。
+  下界取 **0.2.2-rc.2**（准入生效的那一版）而不是作者建议的 `0.2.3`：整条 0.2.2 的 rc
+  线都已有准入层，排除它们只会让实测基线（rc.5）上的用户白装一版，换不来安全增量。
+  **上界必须自己写**——`upgrade-guide/v0.2.1-alpha.3/plugin-engines-dsh` 原文是
+  「an own `engines.dsh` range decides alone and those peers are ignored」，所以 peer 里
+  那条 `<0.4.0-0` 从声明 `engines.dsh` 起就不再兜底。四条新用例（`tests/dsh-line.spec.ts`）
+  把「下界=准入生效版」「上界仍咬住 0.4.x」「两套读法在实测宿主上一致」钉住。
+- **代价（有意接受）**：`engines.dsh` 生效后，宿主门禁对 0.1.7 / 0.2.0 / 0.2.1 线判
+  false，哪怕 peer 还写着它们——那批宿主上路由公开，且拿不到 0.2.2+ 的其它前提。
+  真要支持它们需要**与宿主版本无关**的自建鉴权，不在本轮范围。
+- 注册表那条 PR 走「限定宿主版本」这个条件，并在 PR 里说明 `requestRejection` 已不是
+  现行 API（留着会引导下一个作者去接一个 `undefined`）。
+
 ### 验证
 
-- `pnpm run check` 全绿（typecheck 双树 + **1535 通过 / 18 跳过** + build），
+- `pnpm run check` 全绿（typecheck 双树 + **1540 通过 / 18 跳过** + build），
   `pnpm install --frozen-lockfile` 通过。
 - `DSH_ASAR=<装机路径>/resources/app.asar node scripts/extract-host-classifier.mjs --check`
   与装机宿主一致；`tests/shim.spec.ts` 内的自检同样比一遍（没装宿主的机器上跳过）。
@@ -116,6 +157,9 @@ constructor`」，12 例红。
   被删**，所以 PAT 与模型开关原样保留——顺带证实「配置与 bundle 生命周期是两件事」。
   启动 `0.3.0-rc.1` 桌面端后要看的四件事列在
   [`docs/DSH-0.3.0-RC1-FOLLOWUP.md`](docs/DSH-0.3.0-RC1-FOLLOWUP.md) §8.4。
+- **真机结果（2026-12-13）**：上述四项在 `0.3.0-rc.1` 桌面端全过（维护者实测，
+  加载 / 侧边栏与徽标 / 一次对话的缓存读数与失败提示语 / 签到与积分路由）。
+  `link:` 跑的就是仓库里的 `lib/`，所以这条同时证伪了「本地绿不代表装机绿」那一层。
 
 ## 1.0.1 (2026-12-09)
 
