@@ -151,6 +151,12 @@ constructor`」，12 例红。
 - `DSH_ASAR=<装机路径>/resources/app.asar node scripts/extract-host-classifier.mjs --check`
   与装机宿主一致；`tests/shim.spec.ts` 内的自检同样比一遍（没装宿主的机器上跳过）。
 - `pnpm vitest run tests/privacy.spec.ts` 通过（新增夹具溯源字段无本机路径、无凭据）。
+- **独立审查抓到一处护栏盲点（已修）**：`scripts/extract-host-classifier.mjs` 的用法示例
+  写过一条带盘符的装机路径。深层路径那条规则的字符类是 `[A-Za-z0-9._-]`，而本产品装机目录
+  的名字**含空格**，于是规则在段名第一处空格就断开、整条漏检——27 例全绿，却认不出这一类。
+  修法两步：规则放宽为段内允许空格（全仓 192 个文本文件重扫只剩两处命中，另一处
+  `D:\Tools\Qoder\…` 本就在 `allow` 白名单里，误报成本为零），示例路径换成 `<装机路径>` 占位。
+  顺序按本仓库规矩来：先放宽规则看它**变红**，再改文档让它转绿——否则证不了盲点存在过。
 - **真机 link**：`~/.dsh/profiles/desktop` 已重新指向本仓库（`link:` 依赖 +
   `dsh.profile.bundles` 两条，改动前的 profile 文件已备份）。profile 级
   `cordis.patch.yml` 里 `- id: dsh-connect-qoder-continued` 那段**在卸载那一步并没有

@@ -291,11 +291,11 @@ function failedResponse(message, response) {
 | 用例 | 钉住什么 |
 |---|---|
 | `宿主 0.3.0 起把 HTTP 状态一并交给分类器：本 shim 挑的状态不翻转任何一档` | 7 档失败 × 两种读法（旧宿主 `classifyPiAiError("429 " + text)`、新宿主机 `classifyPiAiError(text, resp.status)`）必须同一码 |
-| `装机夹具仍与 app.asar 一致` | 夹具四段（含 `transportCode`）与本机宿主逐字比对；读不到 asar 时**跳过而不是红** |
+| `golden 分类器仍与装机宿主逐字一致（宿主升级即变红，提示重新提取）` | 夹具四段（含 `transportCode`）与本机宿主逐字比对；读不到 asar 时**跳过而不是红** |
 | `SlotCore is not a constructor` → 12 例转绿 | 座位基数断言跑的是真宿主 bundle，不是手写替身 |
 | usage 两读法（`host-usage-parsing.spec.ts` 5 例） | 1.9.0 原文仍读得出 `cacheRead`；双重计数仍是错的；缺字段仍回到修复前形状 |
 | `每条路由都显式声明 auth: required —— 不靠宿主默认值`（§9.3） | 10 条注册全带 `auth`。写它之前先跑过一次：改代码前 10 个 `undefined` **当场红**，这才算证过缺陷存在 |
-| `engines.dsh` 那组 4 例（`dsh-line.spec.ts`） | 下界=准入生效版（0.2.2-rc.2 放行、rc.1 与 0.2.1 线拒绝）、上界仍咬住 0.4.x/1.0.x、声明形状是宿主读得懂的非空字符串、标准语义与 `includePrerelease` 两套读法在实测宿主上一致 |
+| `engines.dsh` 那组 4 例（`dsh-line.spec.ts`） | 下界=准入生效版（0.2.2-rc.2 放行、rc.1 与 0.2.1 线拒绝）、声明自带上下界（0.4.x/1.0.x 拒绝——这是 `engines.dsh` 接管后唯一的上界来源）、声明形状是宿主读得懂的非空字符串、标准语义与 `includePrerelease` 两套读法在实测宿主上一致 |
 
 **变异检验**（证明新用例非空转）：把 `ERROR_MAP['quota-exhausted'].status` 从 `429`
 临时改成 `403`（也就是「照搬上游状态码」那个诱人但错的做法），parity 用例立刻

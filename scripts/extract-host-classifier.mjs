@@ -20,7 +20,7 @@
  * node scripts/extract-host-classifier.mjs            # 从默认安装路径提取
  * node scripts/extract-host-classifier.mjs --check    # 只比对，不写文件
  * node scripts/extract-host-classifier.mjs --asar /path/to/app.asar
- * DSH_ASAR="D:/DeepSeek Harness/resources/app.asar" node scripts/extract-host-classifier.mjs --check
+ * DSH_ASAR="<装机路径>/resources/app.asar" node scripts/extract-host-classifier.mjs --check
  * ```
  *
  * 默认路径是 macOS 那套（`/Applications/…`）。Windows 的装机目录随盘符变，本机
