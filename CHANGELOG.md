@@ -2,6 +2,121 @@
 
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 1.1.0 (2026-12-13)
+
+> **宿主 0.3.0-rc.1 换线适配。** 用户把桌面端升到 `0.3.0-rc.1` 之后本插件**加载不了**，
+> 这一版就是修它。取证与逐条排除见
+> [`docs/DSH-0.3.0-RC1-FOLLOWUP.md`](docs/DSH-0.3.0-RC1-FOLLOWUP.md)。
+
+### 背景：为什么这一轮不是「只升依赖树」
+
+前四轮（0.2.1-rc.1 → 0.2.2-rc.5）里，宿主要么只换 `dsh-*` 的包号、要么动的面与本
+插件无关。这一轮 **cordis 4.1.0→4.2.0、schemastery 3.19.0→3.20.0、pi-ai
+1.3.0→1.9.0 三条底座同时换线**（本机 `app.asar` 内 382 个 `@deepseek-ai/dsh*`
+全为 `0.3.0-rc.1`，asar sha256 `a9d03513…38ced1`），而且 asar 里**没有任何
+`v0.3.0` 插件升级指南**——最新只到 `upgrade-guide/v0.2.1-alpha.1`。于是判据只能来自
+装机产物本身：类型破坏由 `tsc` 报出，行为改动由逐字提取的宿主原文比对。
+
+### 破坏一：`ResolvedPiAiProviderProfile` 新增必填 `requestImageBudgetCount`
+
+`src/adapter.ts` 是**手工拼**这个 profile 的（不走 `resolveProfile`），所以宿主
+`?? 20` 那套默认化从不为我们执行——和前两轮那对 `maxRequestImages` /
+`imageOffloadCountQuantum` 是同一个坑，第四次。补为宿主的 `20` 而不是自创数值：
+`dsh-llm-pi-ai` 的 README.zh 写明它是**固定分摊张数**，最终单图硬上限是
+`min(3 × floor(maxRequestImageBytes / (4 × count)), requestImageMaxBytes 或目录上限或 1 MiB)`，
+代入本插件那组值得 **0.75 MiB**，与宿主默认逐字相同。**调它就是调画质预算**，
+没有实测网关限制之前不动。
+
+### 破坏二：`dsh-client-ui-slots` 根导出成了宿主 stub
+
+0.3.0 把该包根导出改成只有一句空 `apply()` 的宿主入口（文件头注释自己解释了原因：
+样式表 import 只有浏览器 bundle 能加载），真 `SlotCore` 只在 `lib/client.js` 的
+`window.__ModuleLoader__` bundle 里——而 `exports["."]` 与 `exports["./client"]`
+的 `types` **指向同一份 d.ts**。后果是「类型全过、运行时 `SlotCore is not a
+constructor`」，12 例红。
+
+- **插件运行时不受影响**：`src/client/index.tsx` 对 slots 只有 `import type {}`，
+  产物 `lib/client.js` 引用的外部包只剩 `dsh-client-modules` 与
+  `dsh-client-ui-primitives`（可 grep 复核）。被打断的是测试——那两个用例要拿真
+  `SlotCore` 声明槽位，才能验证「宿主给的座位基数」。
+- **没有手写一个假 `SlotCore`**：新增 `tests/host-slots.ts`，用最小
+  `__ModuleLoader__` 替身加载宿主真 bundle。理由与本仓库所有同类决定同一条：
+  副本会跟着我们一起漂移（「403 被判 AUTH」整版没被发现就是这么来的）。bundle
+  里出现意外 `require` 时替身当场抛错，不静默兜住。
+
+### 破坏三：分类器开始读 `status`（本插件新增的跨仓约束）
+
+宿主 `mapStopReason` 的 `case "error"` 现在是
+`classifyPiAiError(text, failedResponse(text, response)?.status, message.rawStopReason)`，
+而分类器第一道判据读的是 `statusSource`：
+
+```diff
+-	const statusSource = LEADING_HTTP_STATUS.exec(message)?.[0] ?? message;
++	const statusSource = status === void 0 ? LEADING_HTTP_STATUS.exec(message)?.[0] ?? message : String(status);
+ 	if (/\b(?:401|403)\b/.test(statusSource)) return "AUTH";
+```
+
+也就是说 **`ERROR_MAP` 里挑的那个 HTTP 状态，从「只给 pi-ai 看」变成了「决定用户
+看到哪句话」**。最容易被将来改坏的一条：配额的上游本来就是 HTTP 403——若哪天为了
+「贴合上游」把 `quota-exhausted` 的 status 改成 403，旧宿主照样判 QUOTA
+（`isQuotaExceededError` 在第二道），新宿主第一道就落 `AUTH`，用户又看到
+「API 密钥无效」。新增用例把 7 档失败按**两种读法**（旧宿主拼文本、新宿主机形参）
+钉住，并做变异检验证实它非空转：把 quota 档临时改成 403，立刻
+`expected 'AUTH' to be 'QUOTA'`。
+
+夹具侧同期变化：TIMEOUT / 两条 TRANSPORT **逐字搬进**新 helper `transportCode`
+（比对过，语义没动，所以本插件的超时/断流不会被重新分类），新增 `EMPTY_RESPONSE`
+码；`isQuotaExceededError` 与 `LEADING_HTTP_STATUS` 本轮**逐字未变**。
+
+### 破坏四：pi-ai 1.3.0 → 1.9.0 的 usage 帧
+
+`parseChunkUsage` 只多了 `rawUsage.reasoning_tokens` 兜底与一条 OpenRouter 计费
+通道（+245 字节，几乎全是注释）。**与本插件相关的部分逐字未变**：`cacheRead` 仍是
+`prompt_tokens_details?.cached_tokens ?? prompt_cache_hit_tokens ?? cached_tokens ?? 0`，
+`input` 仍是 `promptTokens − cacheRead − cacheWrite`——所以 1.0.0 修 issue #4 的
+那个结论（原样透传，**不要**把 cached 加进 `prompt_tokens`）在 1.9.0 上照样成立。
+夹具按宿主原文重提取，并把两份重复的 usage loader 合成
+`tests/host-piai.ts` 的 `hostParseChunkUsage`（两份 loader 就是两个可以各自漂移的
+地方），顺带删掉夹具里已无人引用的 `calculateCost` 字段。
+
+### 变更：声明与依赖树
+
+- **peer / dev 范围补第五支** `>=0.3.0-rc.1 <0.4.0-0`（24 处）。同一条元组规则
+  第四次撞：光把上界抬到 `<0.4.0-0` 在标准语义下**不放行** `0.3.0-rc.1`，宿主门禁
+  同样拦。`tests/dsh-line.spec.ts` 把它从排除表移到放行表——方向反了测试就红。
+- **删 `@deepseek-ai/dsh-client-ui-settings-plugins`**：0.3.0 线**没有对应版本**
+  （npm 停在 0.2.2-rc.5），而本插件对它只剩一条 `import type {}` 残留（1.18.0 起
+  不再注册 `plugins.bundle.config` / `plugins.row.config`）。连同 peer / dev /
+  `dsh.client.inject` / `CLIENT_EXTERNALS` 一并删，而不是为它整棵树留在 0.2.x。
+- **开发树的 pi-ai 覆盖回到 `1.9.0`**。中途一度写成 npm 最新的 `1.10.0`——那是
+  错的：宿主跑的就是 1.9.0，而 `dsh-llm-pi-ai@0.3.0-rc.1` 只声明 `^1.9.0`。主树跟
+  宿主跑同一个副本，那份逐字提取的 `parseChunkUsage` 才真的是「我们在测的代码」。
+
+### 提取脚本被宿主改了两处
+
+`scripts/extract-host-classifier.mjs` 原先写死 `function classifyPiAiError(message)`，
+宿主加形参后它报「找不到 → 已改名？」——**把一次真同步指错方向**。现在按
+`function classifyPiAiError\([^):]*\) \{` 定位、花括号配平截取，参数表怎么写都不
+影响。参数表里**排除 `:`** 也是有意的：asar 里同时躺着 `src/*.ts` 源形副本
+（`message: string, status?: number`），两份都算命中会让「取第一处」变成掷硬币。
+另外 `source.app` 曾算出 `<盘符>:/DeepSeek Harness/…`，把**盘符**写进了随仓库发布的
+证据文件（`tests/privacy.spec.ts` 判死），改为从「应用目录那一格」起截，得到
+平台无关的 `DeepSeek Harness/resources/app.asar`。
+
+### 验证
+
+- `pnpm run check` 全绿（typecheck 双树 + **1535 通过 / 18 跳过** + build），
+  `pnpm install --frozen-lockfile` 通过。
+- `DSH_ASAR=<装机路径>/resources/app.asar node scripts/extract-host-classifier.mjs --check`
+  与装机宿主一致；`tests/shim.spec.ts` 内的自检同样比一遍（没装宿主的机器上跳过）。
+- `pnpm vitest run tests/privacy.spec.ts` 通过（新增夹具溯源字段无本机路径、无凭据）。
+- **真机 link**：`~/.dsh/profiles/desktop` 已重新指向本仓库（`link:` 依赖 +
+  `dsh.profile.bundles` 两条，改动前的 profile 文件已备份）。profile 级
+  `cordis.patch.yml` 里 `- id: dsh-connect-qoder-continued` 那段**在卸载那一步并没有
+  被删**，所以 PAT 与模型开关原样保留——顺带证实「配置与 bundle 生命周期是两件事」。
+  启动 `0.3.0-rc.1` 桌面端后要看的四件事列在
+  [`docs/DSH-0.3.0-RC1-FOLLOWUP.md`](docs/DSH-0.3.0-RC1-FOLLOWUP.md) §8.4。
+
 ## 1.0.1 (2026-12-09)
 
 > **本版没有改任何运行时逻辑**，只把发布方式从「CI 暂存 + 人工 2FA 批准」改成

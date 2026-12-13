@@ -434,7 +434,7 @@ export function apply(ctx) {
 - 每个槽位**单独** try/catch：一个槽位注册失败不得拖垮其他槽位。
 - `inject` 里只声明跨线共有的服务；`configForms` / `settingsScope` 一律走 `softGet()` 软探测 —— Cordis 的依赖门是硬的，声明一个运行时不提供的服务会让 `apply` 永远不执行。
 - **settings 命名空间**：客户端不猜宿主用哪个 ns，从 `configForms.describe()` 里**问**，用 `/workbuddy/i` 子串匹配（entry id 由宿主定，可能是 `include:` 前缀），失败回落声明值。浏览器侧同样要 `unwrapVolatileDeep(scope.getSnapshot().value)` 再读字段。
-- 构建：`package.json` 的 `dsh.client.inject` 列出四个客户端包；tsdown 把 client 打成 **CJS**，banner/footer 包成 `window.__ModuleLoader__.load({id, factory})`，`react` / `react-dom` / `react-dom/client` / cordis / 客户端 DSH 包全部 `neverBundle`（**react-dom 必须外置**，否则内联的 dev/prod CJS 顶部 `process.env.NODE_ENV` 在浏览器直接抛，整个客户端半边导不进来）。
+- 构建：`package.json` 的 `dsh.client.inject` 列出三个客户端包（`dsh-client-ui-settings-plugins` 已移除：1.18.0 起不再注册 `plugins.bundle.config` / `plugins.row.config`，那条 `import type {}` 只是残留，而 0.3.0 宿主线没有对应版本）；tsdown 把 client 打成 **CJS**，banner/footer 包成 `window.__ModuleLoader__.load({id, factory})`，`react` / `react-dom` / `react-dom/client` / cordis / 客户端 DSH 包全部 `neverBundle`（**react-dom 必须外置**，否则内联的 dev/prod CJS 顶部 `process.env.NODE_ENV` 在浏览器直接抛，整个客户端半边导不进来）。
 
 ### 7.2 tab 结构与主要交互（WorkBuddyCard）
 

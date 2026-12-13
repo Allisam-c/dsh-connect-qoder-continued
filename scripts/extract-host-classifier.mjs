@@ -20,7 +20,12 @@
  * node scripts/extract-host-classifier.mjs            # 从默认安装路径提取
  * node scripts/extract-host-classifier.mjs --check    # 只比对，不写文件
  * node scripts/extract-host-classifier.mjs --asar /path/to/app.asar
+ * DSH_ASAR="D:/DeepSeek Harness/resources/app.asar" node scripts/extract-host-classifier.mjs --check
  * ```
+ *
+ * 默认路径是 macOS 那套（`/Applications/…`）。Windows 的装机目录随盘符变，本机
+ * 没有稳定的默认值可写（也不该把某个人的路径写进仓库），所以用 `--asar` 或
+ * `DSH_ASAR` 指过去；`source.app` 只记相对形状，不含盘符。
  *
  * 写完请跑 `pnpm exec vitest run tests/shim.spec.ts` —— 里面的自检会把这份夹具
  * 再与装机 asar 比一遍。
@@ -32,36 +37,62 @@ import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
+const APP_ROOT_SEGMENT = /^[^/]*Harness(\.app)?$/u
+
 /**
  * 写进夹具的相对路径，**不带本机绝对路径**。
  *
- * `tmp` 目录串、`/Users/<name>/…` 这类前缀会被 `tests/privacy.spec.ts` 判死；
- * 而且夹具是随仓库发布的证据，读它的人要看到的是「哪个文件」，不是谁的机器。
+ * `tmp` 目录串、`/Users/<name>/…`、`<盘符>:\…` 这类前缀都会被 `tests/privacy.spec.ts`
+ * 判死；而且夹具是随仓库发布的证据，读它的人要看到的是「哪个文件」，不是谁的机器。
+ * 装机目录随平台/盘符变（macOS 在 `/Applications`，本机在别的盘），所以从**应用目录
+ * 那一格**起截：`DeepSeek Harness.app/Contents/Resources/app.asar`（mac）与
+ * `DeepSeek Harness/resources/app.asar`（win）都是平台无关的形状，认不出来就写
+ * `app.asar`，绝不把本机路径带进仓库。
  */
-const APP_LABEL = 'DeepSeek Harness.app/Contents/Resources/app.asar'
+function appLabel(asarPath) {
+  const segments = asarPath.replace(/\\/gu, '/').split('/')
+  const at = segments.findLastIndex(s => APP_ROOT_SEGMENT.test(s))
+  return at < 0 ? 'app.asar' : segments.slice(at).join('/')
+}
 
-const DEFAULT_ASAR = '/Applications/DeepSeek Harness.app/Contents/Resources/app.asar'
+const DEFAULT_ASAR = process.env.DSH_ASAR ?? '/Applications/DeepSeek Harness.app/Contents/Resources/app.asar'
 
 /**
- * 要提取的三段，按出现顺序排列。
+ * 要提取的四段，按出现顺序排列。
  *
- * `signature` 必须与宿主源码逐字相同（缩进与换行不算，见 {@link collapse}）；
- * `extract` 决定怎么截：函数按花括号配平，常量取到行尾。
+ * `pattern` 定位**构建产物**里的那一段，不写死参数表：宿主在 0.3.0-rc.1 把
+ * `classifyPiAiError(message)` 改成 `classifyPiAiError(message, status, rawStopReason)`，
+ * 判据本体仍是同一个函数，而写死整串参数的签名会让提取在每次改参数表时假死一次
+ * （「找不到 → 已改名？」——那种猜法本轮已经付过一次学费）。
+ *
+ * 参数表里**排除 `:`** 是有意的：asar 里同时躺着 `src/*.ts` 源形副本，它的签名带类型
+ * 标注（`message: string, status?: number`），与构建出的 JS 只差形状。两份都算命中会
+ * 把「第一处」变成掷硬币，所以按形态分辨，而不是靠运气排序。
  */
 const TARGETS = [
   {
     key: 'leadingHttpStatus',
-    signature: 'const LEADING_HTTP_STATUS =',
+    pattern: 'const LEADING_HTTP_STATUS = [^\\n;]*;',
     kind: 'declaration',
   },
   {
     key: 'isQuotaExceededError',
-    signature: 'function isQuotaExceededError(detail) {',
+    pattern: 'function isQuotaExceededError\\([^):]*\\) \\{',
     kind: 'function',
   },
   {
     key: 'classifyPiAiError',
-    signature: 'function classifyPiAiError(message) {',
+    pattern: 'function classifyPiAiError\\([^):]*\\) \\{',
+    kind: 'function',
+  },
+  // 0.3.0-rc.1 起 `classifyPiAiError` 的末尾不再是硬编码的 TIMEOUT / TRANSPORT，
+  // 而是 `transportCode(message) ?? "PI_AI_ERROR"`：TIMEOUT 与两条 TRANSPORT 判据
+  // 逐字搬进了这个 helper（比对见 docs/DSH-0.3.0-RC1-FOLLOWUP.md）。
+  // 少抽这一段，`new Function` 会当场 ReferenceError —— 这正是要「按签名截取」
+  // 而不是手抄的理由：漏依赖是**响**的，不是静默的。
+  {
+    key: 'transportCode',
+    pattern: 'function transportCode\\([^):]*\\) \\{',
     kind: 'function',
   },
 ]
@@ -113,25 +144,33 @@ function initializerOf(declaration) {
 }
 
 /**
- * 定位并截取一段，且**要求全文唯一**。
+ * 定位并截取一段，且**核对所有命中是否同文**。
  *
- * 唯一性是必须的：宿主的 asar 里有不止一份 `isQuotaExceededError`
- * （`dsh-llm` 的错误分类器另有一份，外观相近）。按第一个命中即可，但「有几处」
- * 必须记录下来 —— 若哪天 `classifyPiAiError` 出现两份，说明宿主内嵌了两代
- * `dsh-llm-pi-ai`，那时取哪一份就不再是无所谓的决定，脚本要当场停下问人。
+ * asar 里同一份判据往往不止一处：`dsh-llm` 另有一份外观相近的
+ * `isQuotaExceededError`，而每个包都把 `src/*.ts` 源形一起打进产物（形状不同、
+ * 语义相同）。取第一个命中即可，但「有几处」必须记录下来、且各处必须归一后相同
+ * —— 若哪天 `classifyPiAiError` 出现**语义**分叉（宿主内嵌两代 `dsh-llm-pi-ai`），
+ * 取哪一份就不再是无所谓的决定，脚本要当场停下问人。
  */
 function locate(raw, target) {
-  const positions = []
-  let index = raw.indexOf(target.signature)
-  while (index >= 0) {
-    positions.push(index)
-    index = raw.indexOf(target.signature, index + 1)
-  }
+  const pattern = new RegExp(target.pattern, 'gu')
+  const positions = [...raw.matchAll(pattern)].map(m => m.index)
   if (positions.length === 0) {
     throw new Error(`装机宿主里找不到 ${target.key}（已改名？宿主升级后需要更新签名）`)
   }
   const first = positions[0]
   const body = target.kind === 'function' ? functionAt(raw, first) : initializerOf(declarationAt(raw, first))
+  if (positions.length > 1) {
+    // 「第一处」只有在各处**同文**时才是无所谓的决定。dsh-llm 里就另有两份
+    // `isQuotaExceededError`（打包版与源形版，只差缩进/换行），所以比的是归一化后
+    // 的文本；真出现语义分叉时停下问人，而不是悄悄取第一个。
+    for (const at of positions.slice(1)) {
+      const other = target.kind === 'function' ? functionAt(raw, at) : initializerOf(declarationAt(raw, at))
+      if (collapse(other) !== collapse(body)) {
+        throw new Error(`${target.key} 的多处命中内容不一致：取哪一份需要人工判断`)
+      }
+    }
+  }
   return { body, occurrences: positions.length }
 }
 
@@ -173,9 +212,9 @@ function main(argv) {
     // 「提取脚本见 source 字段」，而 `source` 里从来没有那个字段 —— 那是本仓库
     // 明令禁止的悬空引用（`RELEASE_EXISTING` 那次就是这么来的）。所以把命令本身
     // 落进夹具：谁读到这份文件，都能在下一次宿主升级时重跑它。
-    _refresh: 'node scripts/extract-host-classifier.mjs（--check 只比对不写）',
+    _refresh: 'node scripts/extract-host-classifier.mjs（--check 只比对不写；非默认装机路径用 --asar 或 DSH_ASAR）',
     source: {
-      app: APP_LABEL,
+      app: appLabel(asarPath),
       dshVersion: dshVersion(raw) ?? existing.source.dshVersion,
       asarSha256: createHash('sha256').update(bytes).digest('hex'),
       // **本地日期，不是 UTC。** 这里原本是 `toISOString().slice(0, 10)`，在
@@ -188,12 +227,13 @@ function main(argv) {
     quotaCodeConstant: existing.quotaCodeConstant,
     isQuotaExceededError: extracted.isQuotaExceededError,
     classifyPiAiError: extracted.classifyPiAiError,
+    transportCode: extracted.transportCode,
     leadingHttpStatus: extracted.leadingHttpStatus,
   }
 
   // `--check`：只回答「夹具与装机宿主是否一致」，CI 与非 macOS 上用它替代手抄。
   if (check) {
-    const same = ['isQuotaExceededError', 'classifyPiAiError', 'leadingHttpStatus']
+    const same = ['isQuotaExceededError', 'classifyPiAiError', 'transportCode', 'leadingHttpStatus']
       .every(key => collapse(existing[key] ?? '') === collapse(next[key]))
     if (!same) {
       console.error('夹具与装机宿主不一致 —— 跑一次不带 --check 的提取。')

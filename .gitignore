@@ -16,6 +16,11 @@ coverage/
 package-lock.json
 .npm-cache/
 
+# `npm pack` 的产物（含 `--dry-run` 之外的真打包）。它们是**已发布内容的副本**，
+# 1.9 MB 二进制会被 `tests/privacy.spec.ts` 当噪声跳过，`git add -A` 却能顺手带上——
+# 而 tarball 里恰好是「宿主装到磁盘上的那一份」，最不该进 git 历史。
+*.tgz
+
 # IDE 配置（IntelliJ / WebStorm 等）。它们描述的是**某个人本机的窗口布局与
 # 索引状态**，不是仓库内容；而 `tests/privacy.spec.ts` 的扫描范围包含未跟踪
 # 文件，所以这类目录留在工作区里会被当成待审内容扫一遍。

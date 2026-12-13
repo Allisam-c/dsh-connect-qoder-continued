@@ -379,13 +379,13 @@ pnpm exec dsh-connect-qoder-continued doctor --json        # 机器可读输出
 
 | 宿主 | peer 范围 |
 | --- | --- |
-| DSH（`@deepseek-ai/*`） | `>=0.1.7-rc.1 <0.2.0-0 \|\| >=0.2.0-rc.1 <0.3.0-0 \|\| >=0.2.1-rc.1 <0.3.0-0 \|\| >=0.2.2-rc.1 <0.3.0-0` |
+| DSH（`@deepseek-ai/*`） | `>=0.1.7-rc.1 <0.2.0-0 \|\| >=0.2.0-rc.1 <0.3.0-0 \|\| >=0.2.1-rc.1 <0.3.0-0 \|\| >=0.2.2-rc.1 <0.3.0-0 \|\| >=0.3.0-rc.1 <0.4.0-0` |
 | `@earendil-works/pi-ai` | `>=0.85.0 <0.88.0 \|\| >=1.0.0 <2.0.0` |
 | Node.js | `^22.19.0 \|\| >=24.0.0` |
 
 > 范围由 `tests/dsh-line.spec.ts` 强制。DSH 至今只发预发布，而 node-semver 只有当范围里*某个*比较符与该版本的 `major.minor.patch` 元组完全一致、且自身也带预发布标签时，才会放行预发布版本。所以每开一条新线就得加一条分支：只写 `>=0.1.7-rc.1 <0.3.0-0` 会**静默排除整条 `0.2.0-rc.*`**（`0.2.0-rc.2` 曾是 `latest`），同理 `>=0.2.0-rc.1` 这一支**不含 `0.2.1-rc.1`**（桌面端 0.2.1-rc.1 已发布）。上界仍须带 `-0`（`<0.3.0` 不挡任何东西）。
 >
-> **两套语义并存**（1.1.2 实测更正）：npm / pnpm 安装走 node-semver **标准**语义，新补丁号的 rc（`0.2.2-rc.1` 已于 2026-11-05 补齐分支，下一个待补的是 `0.2.3-rc.1`）**确实**仍需手工追加一条分支 —— `UNGATED_PRERELEASES` 就是这份可见的待办表。但**宿主的插件兼容门禁不是标准语义**：`dsh-app-boot` 用 `semver.satisfies(v, range, { includePrerelease: true })`，在这个语义下 `>=0.2.1-rc.1 <0.3.0-0` 一支就覆盖**整条 `0.2.x` 线**（`0.2.2-rc.1`、`0.2.9` 都放行），`0.3.0-rc.1` 仍被上界拦住。1.1.0/1.1.1 曾断言「没有任何静态范围能覆盖任意 `0.2.x` 预发布」，那句话只对 npm 成立，对宿主门禁不成立，已更正。GA 版本（如 `0.2.1`）对既有分支本来就判 true。
+> **两套语义并存**（1.1.2 实测更正）：npm / pnpm 安装走 node-semver **标准**语义，新补丁号的 rc（`0.2.2-rc.1` 已于 2026-11-05 补齐分支，下一个待补的是 `0.2.3-rc.1`）**确实**仍需手工追加一条分支 —— `UNGATED_PRERELEASES` 就是这份可见的待办表。但**宿主的插件兼容门禁不是标准语义**：`dsh-app-boot` 用 `semver.satisfies(v, range, { includePrerelease: true })`，在这个语义下 `>=0.2.1-rc.1 <0.3.0-0` 一支就覆盖**整条 `0.2.x` 线**（`0.2.2-rc.1`、`0.2.9` 都放行），而 `0.3.0-rc.1` 在补上第五支之前**两侧都判 false**——npm 装不上，宿主门禁也拦。1.1.0/1.1.1 曾断言「没有任何静态范围能覆盖任意 `0.2.x` 预发布」，那句话只对 npm 成立，对宿主门禁不成立，已更正。GA 版本（如 `0.2.1`）对既有分支本来就判 true。
 >
 > **pi-ai 单独列一行**是因为它换了主版本：0.2.1-rc.1 宿主把 pi-ai 从 0.85 换到 1.x，而两代的上下文契约不同（1.x 在 Models 层归一化）。声明与检测必须一致，否则就是 1.1.0 修掉的那个静默丢工具缺陷 —— 详见 [`docs/DSH-0.2.1-RC1-FOLLOWUP.md`](docs/DSH-0.2.1-RC1-FOLLOWUP.md)。
 
@@ -443,7 +443,7 @@ schemastery（`3.19.0`）还是没换，rc.3 的内容几乎全部来自一个 c
 > 逐包 diff（329 个钉在 rc.3 的包里 17 个有实质变化、11 个被 import 的逐字节相同）与「哪些面看起来
 > 要改其实不用」的清单见 [`docs/DSH-0.2.2-RC3-FOLLOWUP.md`](docs/DSH-0.2.2-RC3-FOLLOWUP.md)。
 
-### 当前宿主：0.2.2-rc.5（2026-11-19 实测）
+### 上一轮宿主基线：0.2.2-rc.5（2026-11-19 实测）
 
 宿主升到 `0.2.2-rc.5`（跨 rc.4、rc.5 两个版本）。**这一轮同样不改运行时代码** —— pi-ai
 （`1.3.0`）、cordis（`4.1.0`）、schemastery（`3.19.0`）还是没换，两条适用升级指南都落在
@@ -461,6 +461,27 @@ schemastery（`3.19.0`）还是没换，rc.3 的内容几乎全部来自一个 c
 
 > 逐包 diff（329 个钉在 rc.5 的包、约 20 个有实质变化但都不在插件面上）与逐条排除清单见
 > [`docs/DSH-0.2.2-RC5-FOLLOWUP.md`](docs/DSH-0.2.2-RC5-FOLLOWUP.md)。
+
+### 当前宿主：0.3.0-rc.1（2026-12-13 实测）
+
+宿主升到 `0.3.0-rc.1`（`app.asar` 内 382 个 `@deepseek-ai/dsh*` 全部为该版本）。
+**这一轮不是「只升依赖树」，而是换线**：cordis 4.1.0 → **4.2.0**、schemastery
+3.19.0 → **3.20.0**、pi-ai 1.3.0 → **1.9.0** 三条底座同时动，且 asar 里
+**没有任何 `v0.3.0` 插件升级指南**（最新只到 `v0.2.1-alpha.1`）——判据只能来自装机
+产物本身。四处破坏与修法：
+
+| 检查项 | 结论 |
+| --- | --- |
+| `ResolvedPiAiProviderProfile` | 🔴 新增**必填** `requestImageBudgetCount`。插件手工装配 profile、不走 `resolveProfile`，宿主默认不生效 → TS2741。补为宿主的 `20`（分摊张数，改动即改动单图画质预算） |
+| `dsh-client-ui-slots` | 🔴 根导出只剩空 `apply()` 的宿主 stub，真 `SlotCore` 只在 `lib/client.js` 的 `__ModuleLoader__` bundle 里，而 `types` 仍指同一份 d.ts → **类型全过、运行时炸**。测试改为加载真 bundle（`tests/host-slots.ts`）；插件客户端只在类型侧引用它，运行时无影响 |
+| `classifyPiAiError` | 🟡 签名变 `(message, status, rawStopReason)`，TIMEOUT/TRANSPORT 搬进 `transportCode`，新增 `EMPTY_RESPONSE`。**关键**：`status` 现在直接参与第一道判据，于是本 shim 挑的 HTTP 状态码成了分类输入。新增 7 档 × 两种读法的对齐用例，并做了变异检验 |
+| `parseChunkUsage`（pi-ai 1.9.0） | 🟡 缓存命中判定与 `input = prompt − cacheRead − cacheWrite` 逐字未变，只是多了 OpenRouter 计费通道 → 重提取夹具即可 |
+| `dsh-client-ui-settings-plugins` | 🟡 0.3.0 线**没有对应版本**（停在 0.2.2-rc.5），而插件对它只剩一条 `import type {}` 残留 → 连 peer / dev / `dsh.client.inject` 一并删 |
+| peer 范围 | 🔴 补第五支 `>=0.3.0-rc.1 <0.4.0-0`（第四次撞同一条元组规则） |
+| 回归 | `pnpm run check` 全绿（1535 例通过 / 18 跳过） |
+
+> 逐段 diff、提取脚本为什么要改成「按模式定位」、以及明确不改的部分见
+> [`docs/DSH-0.3.0-RC1-FOLLOWUP.md`](docs/DSH-0.3.0-RC1-FOLLOWUP.md)。
 
 ## 安全说明
 

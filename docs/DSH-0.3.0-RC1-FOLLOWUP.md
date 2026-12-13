@@ -1,0 +1,390 @@
+# DSH 0.3.0-rc.1 升级跟进调研 —— dsh-connect-qoder-continued
+
+> 调研日期：2026-12-13
+> 宿主：DSH Desktop **`0.3.0-rc.1`**（本机 `app.asar` 内 382 个 `@deepseek-ai/dsh*`
+> 全部为 `0.3.0-rc.1`；asar sha256 `a9d03513…38ced1`；宿主包发布于 2026-12-12）
+> 插件：`dsh-connect-qoder-continued` **1.0.1 → 1.1.0**（本轮**要改代码**，
+> 与前几轮「只升依赖树」不同）
+> 上一轮：[`docs/DSH-0.2.2-RC5-FOLLOWUP.md`](DSH-0.2.2-RC5-FOLLOWUP.md)
+
+---
+
+## 零、结论摘要
+
+**结论：这是换线，不是推进。** 0.2.2-rc.5 → 0.3.0-rc.1 同时换了 **cordis**
+（4.1.0 → 4.2.0）、**schemastery**（3.19.0 → 3.20.0）与 **pi-ai**
+（1.3.0 → 1.9.0）三条底座，本插件被三处类型/结构破坏打断：
+
+| 层 | 结论 | 所需动作 |
+|---|---|---|
+| `ResolvedPiAiProviderProfile` 新增必填 `requestImageBudgetCount` | 🔴 `src/adapter.ts` 手工装配 profile、不走 `resolveProfile`，宿主默认值不会替我们补 → **TS2741** | **补字段**（取宿主默认 `20`，已做） |
+| `dsh-client-ui-slots` 根导出改成宿主侧 stub | 🔴 `types` 仍指向同一份 client d.ts，**类型全过、运行时炸**（`SlotCore is not a constructor`，12 例） | **测试侧改加载真 bundle**（`tests/host-slots.ts`，已做） |
+| `classifyPiAiError` 换签名 + 新 `transportCode` / `EMPTY_RESPONSE` | 🟡 判据本体没动，但 `status` 现在**直接参与**分类 → 本插件 `ERROR_MAP` 挑的状态码成了新的输入 | **重提取夹具 + 新增两读法对齐用例**（已做） |
+| pi-ai 1.3.0 → 1.9.0 的 `parseChunkUsage` | 🟡 usage 帧的读法多了一条 OpenRouter 通道，缓存命中判定不变 | **重提取 usage 夹具**（已做） |
+| `dsh-client-ui-settings-plugins` 在 0.3.0 线**没有对应版本**（停在 0.2.2-rc.5） | 🟡 本插件对它只剩一条 `import type {}` 残留（1.18.0 起不再注册那两个槽） | **删声明**（peer / inject / files，已做） |
+| peer 范围覆盖 `0.3.0-rc.1` | 🔴 标准语义判 false —— 第五支 `>=0.3.0-rc.1 <0.4.0-0` 必须补 | **补分支**（已做） |
+| 版本基线测试 `tests/dsh-line.spec.ts` | 🟡 `0.3.0-rc.1` 还躺在排除表里 | **移入放行表**（已做） |
+| 开发依赖树 | 🟡 钉在 0.2.2-rc.5；pi-ai 覆盖曾误取 1.10.0 | **整线升 0.3.0-rc.1、pi-ai 对齐宿主实际的 1.9.0**（已做） |
+
+回归：`pnpm run check` 全绿（**1535 通过 / 18 跳过**，typecheck 双树 + build）。
+
+---
+
+## 一、实测环境
+
+装机 `app.asar` 里 `node_modules` 的实际版本（`node .tmp-release/asar-030-summary.mjs`
+一次性统计，脚本见 §七，不进仓库）：
+
+| 包 | 0.2.2-rc.5（上一轮基线） | **0.3.0-rc.1（本机）** |
+|---|---|---|
+| `@deepseek-ai/dsh` 及全部 `@deepseek-ai/dsh*` | 0.2.2-rc.5（329 个） | **0.3.0-rc.1（382 个，无一例外）** |
+| `@deepseek-ai/cordis` | 4.1.0 | **4.2.0** |
+| `@deepseek-ai/schemastery` | 3.19.0 | **3.20.0** |
+| `@earendil-works/pi-ai` | 1.3.0 | **1.9.0** |
+| `@deepseek-ai/dsh-client-ui-settings-plugins` | 0.2.2-rc.5 | **不存在**（npm 上也停在 0.2.2-rc.5） |
+
+> **0.3.0 没有官方插件升级指南可读**：asar 内
+> `@deepseek-ai/dsh/docs/upgrade-guide/` 最新只到 `v0.2.1-alpha.1`（559 个 md 里
+> 没有任何 `v0.3.0*` 目录）。所以本轮判据全部来自**装机产物本身**：类型破坏由
+> `tsc` 报出，行为变化由逐字提取的宿主原文比对。前几轮那种「先读指南再逐条核对」
+> 的路子这次不存在。
+
+### 1.1 为什么 rc.1 就动手，不等 GA
+
+宿主的兼容门禁带 `{ includePrerelease: true }`（README「受支持的宿主范围」§），
+`0.3.0-rc.1` 的桌面端用户装得上、且装上就是**当前坏掉的插件**——本轮的直接触发
+就是用户升级后插件加载失败。等 GA 再适配等于让整条 rc 线的用户裸奔一个版本。
+
+---
+
+## 二、P0：会让编译或运行失败的三处
+
+### P0-1 · `requestImageBudgetCount` 成为必填
+
+```ts
+// node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/types/image-policy.d.ts
+export declare function resolveImageRequestBudget(
+  model: Pick<Model<Api>, 'inputLimits'>,
+  profile: Pick<ResolvedPiAiProviderProfile,
+    'requestImagePixelBudget' | 'requestImageMaxDimension' | 'maxImageBytes'
+    | 'maxRequestImageBytes' | 'requestImageBudgetCount'>,
+): PiImageRequestBudget;
+```
+
+本插件在 `src/adapter.ts` 里**手工拼** `ResolvedPiAiProviderProfile`（走的是
+「路由自带凭据与图片预算，不查宿主 profile」那条路），所以宿主那套
+`?? 20` 的默认化**从不为我们执行**——和前两轮那对
+`maxRequestImages` / `imageOffloadCountQuantum` 一模一样。少写就是
+TS2741，而运行时表现是「Qoder 路由没有分摊张数约束，而宿主自己每条路由都有」。
+
+取 `20` 而不是自创数值：`dsh-llm-pi-ai` 的 README.zh 写明它是**固定分摊张数**，
+最终单图硬上限为
+`min(3 × floor(maxRequestImageBytes / (4 × requestImageBudgetCount)), requestImageMaxBytes 或目录上限或 1 MiB)`。
+我们那组值（`maxRequestImageBytes` 20 MiB、`requestImageMaxBytes` 1 MiB）代入
+= `min(0.75 MiB, 1 MiB)` = **0.75 MiB**，与宿主默认逐字相同。**改动分摊数就是改动
+画质预算**，没有实测的网关限制之前不该动它。
+
+### P0-2 · `dsh-client-ui-slots` 根导出变成宿主 stub
+
+0.3.0 给这个包换了导出形状（`exports["."]` 与 `exports["./client"]` 的 `types`
+指向**同一份** `lib/types/client/index.d.ts`）：
+
+- `lib/index.js`：只导出一个空的 `apply()`。文件头注释自己说明了原因——宿主侧
+  （tsx 跑源码形态）解析包根时**不该**评估 `client/index.ts`，因为那里的样式表
+  import 只有浏览器 bundle 能加载。
+- `lib/client.js`：真正的实现，注册进 `window.__ModuleLoader__`，模块 id 就是
+  包名本身。
+
+于是「类型说 `SlotCore` 存在」与「运行时拿到空 stub」同时成立。这对**插件运行时
+无害**——`src/client/index.tsx` 对 slots 只有 `import type {}`，构建产物
+`lib/client.js` 里对外部包的引用只剩 `@deepseek-ai/dsh-client-modules` 与
+`@deepseek-ai/dsh-client-ui-primitives`（`grep -o "@deepseek-ai/[^\"']*" lib/client.js`
+可复核）。被打断的是**测试**：`tests/model-label-*.spec.tsx` 要拿真 `SlotCore`
+声明槽位，才能验证「宿主给的座位基数」这件事。
+
+修法不是手写一个假 `SlotCore`，而是**加载宿主真 bundle**（`tests/host-slots.ts`）：
+用一个最小的 `window.__ModuleLoader__` 替身跑 `lib/client.js`，把 factory 的导出
+取出来。理由与本轮所有其他修法同一条：**副本会跟着我们一起漂移**（「403 被判
+AUTH」整整一个版本没被发现，就是因为测试里跑的是手抄的宿主实现）。bundle 里
+若出现意外 `require`，替身当场抛错而不是静默兜住。
+
+### P0-3 · peer 范围少了第五支
+
+node-semver 的预发布元组规则（README 已写）：光把上界抬到 `<0.4.0-0` **不放行**
+`0.3.0-rc.1`，因为 `0.3.0` 元组上没有任何带预发布标签的比较符。所以 12 个
+`@deepseek-ai/dsh-*` 包在 `peerDependencies` 与 `devDependencies` 里的范围
+**各补一支**（共 24 处声明），形态统一为：
+
+```
+>=0.1.7-rc.1 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-rc.1 <0.3.0-0
+  || >=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0
+```
+
+`tests/dsh-line.spec.ts` 里 `0.3.0-rc.1` 从 `EXCLUDED_PRERELEASES` 移到
+`ADMITTED_PRERELEASES`——**方向反过来即测试红**，这张表就是「下一次换线要做的事」。
+
+---
+
+## 三、P1：失败分类器换形（本插件最该盯的一处）
+
+宿主 `dsh-llm-pi-ai` 里 `mapStopReason` 的 `case "error"` 分支（逐字取自装机 asar）：
+
+```js
+const text = message.errorMessage ?? "pi-ai stream error";
+return { kind: "error", failure: {
+  message: text,
+  code: classifyPiAiError(text, failedResponse(text, response)?.status, message.rawStopReason),
+  ...responseFacts(text, response)
+} };
+```
+
+而 `failedResponse` 自己：
+
+```js
+function failedResponse(message, response) {
+  if (response === void 0 || !(response.status >= 400)) return void 0;
+  if (transportCode(message) !== void 0 && !new RegExp(`\\b${String(response.status)}\\b`).test(message)) return void 0;
+  return response;
+}
+```
+
+分类器本体（夹具逐字比对，旧 → 新）：
+
+```diff
+-function classifyPiAiError(message) {
+-	const statusSource = LEADING_HTTP_STATUS.exec(message)?.[0] ?? message;
++function classifyPiAiError(message, status, rawStopReason) {
++	const statusSource = status === void 0 ? LEADING_HTTP_STATUS.exec(message)?.[0] ?? message : String(status);
+ 	if (/\b(?:401|403)\b/.test(statusSource)) return "AUTH";
+ 	if (isQuotaExceededError(message)) return QUOTA_EXCEEDED_CODE;
+ 	…429 → RATE_LIMIT、413/400 → INVALID_REQUEST、5\d\d → SERVER…
+-	if (/\btime(?:d)?\s*out\b|timeout/i.test(message)) return "TIMEOUT";
+-	if (/stream ended (?:before|without)\b/i.test(message)) return "TRANSPORT";
+-	if (/\b(?:network|connection|socket|fetch)\b…/) return "TRANSPORT";
+-	return "PI_AI_ERROR";
++	if (status === void 0 && /upstream.?sse.?stream.?failed/i.test(message)) return "TRANSPORT";
++	if (status === void 0 && rawStopReason === "MALFORMED_RESPONSE") return "SERVER";
++	if (status === void 0 && /returned an empty response/i.test(message)) return EMPTY_RESPONSE_CODE;
++	if (status === void 0 && /^Throttling error:/i.test(message)) return "RATE_LIMIT";
++	return transportCode(message) ?? "PI_AI_ERROR";
+```
+
+三点要紧的：
+
+1. **`isQuotaExceededError` 与 `LEADING_HTTP_STATUS` 逐字未变**（本轮实测：
+   两段文本 diff 为空）。所以「配额不能被第一道 401/403 截走」这套判据仍然成立。
+2. **TIMEOUT / 两条 TRANSPORT 判据搬进 `transportCode`，文本逐字搬迁**，
+   语义没动——本插件那几档超时/断流不会被重新分类。搬运的直接后果是**提取必须
+   带上这一段**：少一段，`new Function` 当场 `ReferenceError`。这正是
+   `scripts/extract-host-classifier.mjs` 按签名截取而不是手抄的理由。
+   同一段里**新增**的是四条只在 `status === void 0` 时生效的分支：
+   `upstream sse stream failed → TRANSPORT`、
+   `rawStopReason === "MALFORMED_RESPONSE" → SERVER`、
+   `returned an empty response → EMPTY_RESPONSE`、
+   `^Throttling error: → RATE_LIMIT`。对本插件而言它们**通常**进不来：我们每条
+   失败路径都回一个 ≥400 的响应，且文案里总带着 `(http <状态>)`，于是
+   `failedResponse` 那道「传输类文案且状态数字不在文本里」的例外不成立，
+   `status` 一般有值。写「通常」而不是「绝不」——`EMPTY_RESPONSE` 那条的枚举位
+   仍留在夹具里，正是为了宿主下次改动时**先看到**（见 §六）。
+3. **`status` 现在真的参与分类**：第一道 `/\b(?:401|403)\b/` 读的是
+   `statusSource`，而有 `status` 时它就是 `String(status)`。于是
+   **本插件 `ERROR_MAP` 里挑的那个 HTTP 状态，从「只给 pi-ai 看」变成了
+   「决定宿主显示哪句话」。** 这是本轮新增的跨仓约束。
+
+   `ERROR_MAP`（`src/shim.ts:403`）现状：`network/transient → 502`、
+   `auth → 401`、`rate-limited → 429`、`quota-exhausted → 429`、
+   `invalid-request/content-policy → 400`、`unknown → 500`。八档里有七档在
+   `tests/shim.spec.ts` 按**两种读法**各断言一次（§五）；`network` 没单独列，
+   因为它与 `transient` 同一状态（502）、同一 host code，路径完全重合。
+
+   最容易被将来改坏的一条：配额的上游**本来就是 HTTP 403**。若哪天为了「贴合
+   上游」把 `quota-exhausted` 的 status 改成 403，旧宿主照样读成 QUOTA
+   （`isQuotaExceededError` 排在第二道，且 `status` 缺席），新宿主却在第一道就
+   落 `AUTH` → 用户又看到「API 密钥无效」。这就是**1.0.0 之前那整个版本**的缺陷
+   形状，只是换了入口。
+
+### 3.1 提取脚本的两处必要改动
+
+夹具要与装机宿主逐字相同，靠的是 `scripts/extract-host-classifier.mjs`。本轮它
+自己被宿主改了两处：
+
+- **精确签名 → 模式定位**。原来写死 `function classifyPiAiError(message)`，宿主
+  加了两个形参后提取报「找不到 → 已改名？」，把一次真同步指错方向。现在按
+  `function classifyPiAiError\([^):]*\) \{` 定位、按花括号配平截取。
+- **模式里排除 `:`**。asar 里同一个包同时躺着构建版与 `src/*.ts` 源形副本
+  （`message: string, status?: number`）。两份都算命中之后「取第一处」变成掷硬币，
+  所以按**形态**分辨；脚本还会核对所有命中在归一化后是否同文，不一致就停下问人
+  （本轮 `classifyPiAiError` 命中数被显式限制为 1：>1 直接报错，因为那意味着宿主
+  内嵌了两代 pi-ai 桥）。
+
+另外 `source.app` 的写法改了：原先能算出带**本机盘符**的
+`<盘符>:/DeepSeek Harness/resources/app.asar`，也就是把「维护者的装在哪个盘」写进了
+随仓库发布的证据文件。现在从「应用目录那一格」起截（`/^[^/]*Harness(\.app)?$/u`），
+得到平台无关的 `DeepSeek Harness/resources/app.asar`，认不出来就只写 `app.asar`。
+
+> **为什么护栏没拦住它**：`tests/privacy.spec.ts` 的盘符判据要 **≥3 段**路径，而
+> `DeepSeek Harness` 里那个空格把首段变成了一段目录名，于是
+> `<盘符>:/DeepSeek Harness/…` 整串逃过正则。这正是 `docs/PRIVACY.md` §4 说
+> 「财务数值那一类只能靠人」的同一形状问题——**自动化挡不住带空格的机器路径**，
+> 所以本轮把它写进文档，而不是改判据（放宽成 ≥2 段会误伤
+> `~/.dsh/profiles/desktop` 这类正当写法）。
+
+---
+
+## 四、P1：pi-ai 1.3.0 → 1.9.0 对 usage 帧的影响
+
+`parseChunkUsage` 的改动逐字很小（+245 字节，几乎全是注释与一个形参换行）：
+
+```diff
+-        reasoning: rawUsage.completion_tokens_details?.reasoning_tokens || 0,
++        reasoning: rawUsage.completion_tokens_details?.reasoning_tokens || rawUsage.reasoning_tokens || 0,
+         …
+     calculateCost(model, usage);
++    if (isOpenRouterModel(model)) { applyOpenRouterReportedCost(usage, rawUsage); }
+```
+
+**与本插件相关的部分没变**：`cacheReadTokens` 仍是
+`prompt_tokens_details?.cached_tokens ?? prompt_cache_hit_tokens ?? cached_tokens ?? 0`，
+`input` 仍是 `promptTokens − cacheRead − cacheWrite`。所以 issue #4 的修法
+（把 `prompt_tokens_details.cached_tokens` 原样透传，**不要**加进
+`prompt_tokens`）在 1.9.0 上照样成立——夹具里那条「双重计数会被宿主再减一次」的
+反例守卫也照旧。
+
+执行体需要三个惰性替身（`tests/host-piai.ts` 的 `hostParseChunkUsage`）：
+`calculateCost` 只写 `cost`，`isOpenRouterModel` 恒 `false`（本插件走 Qoder 网关，
+不是 OpenRouter 模型形状），`applyOpenRouterReportedCost` 因此永不进。连「永远不进」
+的也要定义，因为 `isOpenRouterModel(model)` 是无条件调的——缺了它，用例红的原因是
+「夹具没拼全」，不是「宿主读不懂我们的帧」。
+
+顺带把 usage 执行体**收成一个**：原先 `tests/shim.spec.ts` 与
+`tests/host-usage-parsing.spec.ts` 各有一份 loader，夹具里还留着一个没人用的
+`calculateCost` 字段。两份 loader 就是两个可以各自漂移的地方。
+
+### 4.1 开发树的 pi-ai 覆盖回到 1.9.0
+
+`pnpm-workspace.yaml` 的 override 一度写 `1.10.0`（npm 上的最新）。**宿主跑的是
+1.9.0**，而 `@deepseek-ai/dsh-llm-pi-ai@0.3.0-rc.1` 只声明 `^1.9.0`（两个都满足）。
+主树跟宿主跑同一个副本，本轮那份逐字提取的 `parseChunkUsage` 才真的是「我们在测的
+那份代码」；1.10.0 里它已经变了。
+
+---
+
+## 五、测试侧新增与验证
+
+| 用例 | 钉住什么 |
+|---|---|
+| `宿主 0.3.0 起把 HTTP 状态一并交给分类器：本 shim 挑的状态不翻转任何一档` | 7 档失败 × 两种读法（旧宿主 `classifyPiAiError("429 " + text)`、新宿主机 `classifyPiAiError(text, resp.status)`）必须同一码 |
+| `装机夹具仍与 app.asar 一致` | 夹具四段（含 `transportCode`）与本机宿主逐字比对；读不到 asar 时**跳过而不是红** |
+| `SlotCore is not a constructor` → 12 例转绿 | 座位基数断言跑的是真宿主 bundle，不是手写替身 |
+| usage 两读法（`host-usage-parsing.spec.ts` 5 例） | 1.9.0 原文仍读得出 `cacheRead`；双重计数仍是错的；缺字段仍回到修复前形状 |
+
+**变异检验**（证明新用例非空转）：把 `ERROR_MAP['quota-exhausted'].status` 从 `429`
+临时改成 `403`（也就是「照搬上游状态码」那个诱人但错的做法），parity 用例立刻
+`expected 'AUTH' to be 'QUOTA'`；改动已撤回。
+
+---
+
+## 六、明确排除的部分
+
+- **`dsh.client.inject` 里的 `@deepseek-ai/dsh-client-ui-slots` 保留**。它现在
+  注入的是宿主 stub，但本插件客户端**不在运行时 import 它**（§P0-2），注入只是
+  给模块映射表占位。等真机确认客户端零告警后再考虑撤。
+- **不改 `SANITIZE_BARE_STATUS` 的边界判据**。宿主新增的 `status` 通道让「正文里
+  不留裸 401/403」这件事**多了一层意义**（旧宿主只看文本，新宿主机来自形参），
+  但净化本身仍是必要的：传输类失败时 `failedResponse` 会因为「状态数字没出现在
+  文本里」而返回 `undefined`，分类又落回文本。两条路都得干净。
+- **不做 `EMPTY_RESPONSE` 适配**。它只在 `status === void 0` 时可能命中，而本
+  插件每条失败路径都回一个 ≥400 的响应，`response` 由 pi-ai 带回来。留着夹具里
+  的枚举位是为了下次宿主改动时**先看到**。
+- **不碰 HTTP 路由的宿主准入层**（`connection.requestRejection` /
+  `connection.admit`）。这是 dshmarket 披露项，独立于本轮，用户已决定另开 PR。
+
+---
+
+## 七、复现方式（一次性调研，不进仓库）
+
+本轮用的 asar 读法与前几轮同规（`json length = UInt32LE(12)`、header 在 offset 16、
+payload base = `fileSize − max(offset+size)`）：
+
+```bash
+# 1) 宿主依赖线 + 0.3.0 有无升级指南
+node .tmp-release/asar-030-summary.mjs "<装机路径>/resources/app.asar"
+
+# 2) 取 failedResponse / classifyPiAiError 的调用点
+node .tmp-release/asar-callsite.mjs "<装机路径>/resources/app.asar"
+
+# 3) 夹具重提取（两份）+ 校验
+DSH_ASAR="<装机路径>/resources/app.asar" node scripts/extract-host-classifier.mjs
+DSH_ASAR="<装机路径>/resources/app.asar" node scripts/extract-host-classifier.mjs --check
+```
+
+`tests/host-piai.ts` 的自检在同一条命令里跑（`pnpm exec vitest run tests/shim.spec.ts`），
+CI 上没有宿主，自检退化为跳过。
+
+---
+
+## 八、落地记录（2026-12-13，版本 1.1.0）
+
+### 8.1 代码
+
+- `src/adapter.ts`：`REQUEST_IMAGE_BUDGETS` 补 `requestImageBudgetCount: 20`，
+  并把「为什么手工装配 profile 就必须自己写默认值」这段取舍续在注释里。
+- `package.json`：删 `@deepseek-ai/dsh-client-ui-settings-plugins` 在
+  `peerDependencies` / `devDependencies` 的两条声明，并从
+  `dsh.client.inject` 里去掉这个包；12 个 `@deepseek-ai/dsh-*` 的 peer 与 dev
+  范围各补第五支（共 24 处）。`@deepseek-ai/cordis`（`… <5.0.0`）与
+  `@deepseek-ai/schemastery`（`… <4.0.0`）的既有范围**本来就覆盖**
+  4.2.0 / 3.20.0，无需改动——这一点值得写下来，否则下次换线会误以为又要加一支。
+- `tsdown.config.ts`：`CLIENT_EXTERNALS` 去掉 settings-plugins 一条。
+- `src/client/index.tsx`：去掉那条 `import type {} from '@deepseek-ai/dsh-client-ui-settings-plugins/client'`
+  残留（它曾用于给那两个已不再注册的槽做类型侧挂）。
+
+### 8.2 夹具与测试
+
+- `tests/fixtures/host-piai-classifier.json`：重提取（新增 `transportCode` 段，
+  `source.dshVersion` = `0.3.0-rc.1`，asar sha 与提取日期刷新）。
+- `tests/fixtures/host-usage-parsing.json`：重提取 1.9.0 原文，删掉没人用的
+  `calculateCost` 字段。
+- `tests/host-piai.ts`：`HostCode` 加 `EMPTY_RESPONSE`；执行体支持可选的
+  `transportCode` 段；自检的锚点改为**取夹具自己的首行**（宿主只是加参数时不再
+  假报「已改名」）；新增共享的 `hostParseChunkUsage`。
+- `tests/host-slots.ts`（新）：用最小 `__ModuleLoader__` 替身加载真宿主 bundle。
+- `tests/shim.spec.ts` / `tests/host-usage-parsing.spec.ts`：两份 usage loader
+  合成一份；新增 §五 那条 parity 用例。
+- `scripts/extract-host-classifier.mjs`：模式化定位、形态排除源形副本、多命中同文
+  校验、平台无关的 `source.app`。
+
+### 8.3 回归
+
+`pnpm run check`（typecheck 双树 + 1535 例 + build）全绿，
+`pnpm install --frozen-lockfile` 通过，
+`DSH_ASAR=… node scripts/extract-host-classifier.mjs --check` 与装机宿主一致。
+
+### 8.4 真机 link 与检查清单
+
+`~/.dsh/profiles/desktop/package.json` 重新加回两条（改动前的 profile 三件套已备份到
+`.tmp-release/dsh-profile-backup/relink-2026-12-13/`，只在本机、不进仓库）：
+
+```jsonc
+"dependencies": { "dsh-connect-qoder-continued": "link:<仓库绝对路径>" },
+"dsh": { "profile": { "bundles": [ …, "dsh-connect-qoder-continued", … ] } }
+```
+
+**profile 级 `cordis.patch.yml` 没有动**：卸载那一步并没有删掉
+`- id: dsh-connect-qoder-continued` 那一段，用户的 PAT、区域开关与
+`enabledModelKeys` 原样留着——这也印证了「配置与 bundle 生命周期是两件事」。
+随后 `pnpm install`（该 profile 用 pnpm，锁文件是 `pnpm-lock.yaml`）。
+
+启动 0.3.0-rc.1 桌面端后要看的四件事，按破坏顺序排：
+
+1. **加载**：插件列表里本插件不再红。若红，先看 `requestImageBudgetCount` 那条
+   是否真进了运行的 `lib/`（`link:` 装的是仓库里的构建产物，改过 `src/` 忘了
+   `pnpm run build` 是这里最容易犯的错）。
+2. **客户端半边**：侧边栏面板与模型行徽标能出现。P0-2 的形状变化只打测试，但
+   `dsh.client.inject` 里那条 stub 注入值得看一眼控制台有无告警——若宿主因它报错，
+   按 §六 第一条撤掉该注入。
+3. **一次对话 + 一次失败**：正常回话后看缓存命中率（issue #4 的读数）非 0；再拿一条
+   故意超配额/坏凭据的账号看宿主的提示语，**必须**是配额那句而不是「API 密钥无效」
+   （§三 第 3 点那条新约束的真机面）。
+4. **签到与积分瓦片**：`/plugins/dsh-connect-qoder-continued/…` 那 10 条路由在
+   0.3.0 的 webServer 上仍通（宿主换了 web 层版本，路由前缀本身没动）。

@@ -388,13 +388,13 @@ pnpm exec dsh-connect-qoder-continued doctor --json        # machine-readable ou
 
 | Host | Peer range |
 | --- | --- |
-| DSH (`@deepseek-ai/*`) | `>=0.1.7-rc.1 <0.2.0-0 \|\| >=0.2.0-rc.1 <0.3.0-0 \|\| >=0.2.1-rc.1 <0.3.0-0 \|\| >=0.2.2-rc.1 <0.3.0-0` |
+| DSH (`@deepseek-ai/*`) | `>=0.1.7-rc.1 <0.2.0-0 \|\| >=0.2.0-rc.1 <0.3.0-0 \|\| >=0.2.1-rc.1 <0.3.0-0 \|\| >=0.2.2-rc.1 <0.3.0-0 \|\| >=0.3.0-rc.1 <0.4.0-0` |
 | `@earendil-works/pi-ai` | `>=0.85.0 <0.88.0 \|\| >=1.0.0 <2.0.0` |
 | Node.js | `^22.19.0 \|\| >=24.0.0` |
 
 > Enforced by `tests/dsh-line.spec.ts`. DSH only ships prereleases, and node-semver admits a prerelease **only** when some comparator in the range names that exact `major.minor.patch` tuple *and* carries a prerelease tag — so every new line needs its own branch. Writing `>=0.1.7-rc.1 <0.3.0-0` silently excludes the whole `0.2.0-rc.*` line; likewise `>=0.2.0-rc.1` does **not** cover `0.2.1-rc.1` (which Desktop 0.2.1-rc.1 ships). The upper bound must keep `-0` (`<0.3.0` blocks nothing).
 >
-> **Two semver readings coexist** (corrected by measurement in 1.1.2): **npm / pnpm installation** uses node-semver's **standard** reading, so a new patch line's rc (`0.2.2-rc.1` got its branch on 2026-11-05; `0.2.3-rc.1` is next) really does still need a hand-added branch — that is what `UNGATED_PRERELEASES` tracks. But the **host's plugin-compatibility gate does not use the standard reading**: `dsh-app-boot` calls `semver.satisfies(v, range, { includePrerelease: true })`, under which `>=0.2.1-rc.1 <0.3.0-0` alone covers the **whole `0.2.x` line** (`0.2.2-rc.1`, `0.2.9` all pass) while `0.3.0-rc.1` is still blocked by the ceiling. 1.1.0/1.1.1 claimed "no static range can cover any `0.2.x` prerelease" — true for npm, false for the host gate, now corrected.
+> **Two semver readings coexist** (corrected by measurement in 1.1.2): **npm / pnpm installation** uses node-semver's **standard** reading, so a new patch line's rc (`0.2.2-rc.1` got its branch on 2026-11-05; `0.2.3-rc.1` is next) really does still need a hand-added branch — that is what `UNGATED_PRERELEASES` tracks. But the **host's plugin-compatibility gate does not use the standard reading**: `dsh-app-boot` calls `semver.satisfies(v, range, { includePrerelease: true })`, under which `>=0.2.1-rc.1 <0.3.0-0` alone covers the **whole `0.2.x` line** (`0.2.2-rc.1`, `0.2.9` all pass). `0.3.0-rc.1` failed **both** readings until the fifth branch landed — npm could not install it and the host gate rejected it. 1.1.0/1.1.1 claimed "no static range can cover any `0.2.x` prerelease" — true for npm, false for the host gate, now corrected.
 >
 > **pi-ai gets its own row** because it changed major: Desktop 0.2.1-rc.1 moved pi-ai from 0.85 to 1.x, and the two generations consume different context shapes (1.x normalizes in its Models layer). The declaration and the runtime detection must agree — otherwise you get the silent tool-loss bug fixed in 1.1.0. See [`docs/DSH-0.2.1-RC1-FOLLOWUP.md`](docs/DSH-0.2.1-RC1-FOLLOWUP.md).
 
@@ -448,7 +448,7 @@ The host moved to `0.2.2-rc.3`. **No runtime code changed this round either** �
 
 > Per-package diffs (17 of the 329 packages pinned to rc.3 changed; all 11 imported ones are byte-identical) and the list of surfaces that look affected but are not are in [`docs/DSH-0.2.2-RC3-FOLLOWUP.md`](docs/DSH-0.2.2-RC3-FOLLOWUP.md).
 
-### Current host: 0.2.2-rc.5 (measured 2026-11-19)
+### Previous host baseline: 0.2.2-rc.5 (measured 2026-11-19)
 
 The host moved to `0.2.2-rc.5` (across rc.4 and rc.5). **No runtime code changed this round either** — pi-ai (`1.3.0`), cordis (`4.1.0`) and schemastery (`3.19.0`) still did not move, and both applicable upgrade guides land on the **DeepSeek model surface** (refusal error code, default search provider), which the plugin does not touch:
 
@@ -463,6 +463,29 @@ The host moved to `0.2.2-rc.5` (across rc.4 and rc.5). **No runtime code changed
 | Regression | `pnpm run check` green (1510 passed / 12 skipped) |
 
 > Per-package diffs (329 packages pinned to rc.5, ~20 with real changes, none on a plugin surface) and the itemized exclusions are in [`docs/DSH-0.2.2-RC5-FOLLOWUP.md`](docs/DSH-0.2.2-RC5-FOLLOWUP.md).
+
+### Current host: 0.3.0-rc.1 (measured 2026-12-13)
+
+The host moved to `0.3.0-rc.1` (all 382 `@deepseek-ai/dsh*` packages inside `app.asar`).
+**This round is a line change, not a bump**: cordis 4.1.0 → **4.2.0**, schemastery
+3.19.0 → **3.20.0** and pi-ai 1.3.0 → **1.9.0** all moved at once, and the asar ships
+**no `v0.3.0` plugin upgrade guide** at all (the newest directory is
+`v0.2.1-alpha.1`) — so every claim below comes from the installed artifact itself.
+Four breaks:
+
+| Check | Result |
+| --- | --- |
+| `ResolvedPiAiProviderProfile` | 🔴 Gains a **required** `requestImageBudgetCount`. The plugin assembles this profile by hand instead of calling `resolveProfile`, so the host's defaulting never runs for us → TS2741. Set to the host's `20` (it is the share divisor; changing it changes the per-image quality budget) |
+| `dsh-client-ui-slots` | 🔴 The package root is now a host-side stub exporting only an empty `apply()`; the real `SlotCore` lives inside the `lib/client.js` `__ModuleLoader__` bundle, while `types` still points at the same client d.ts → **typecheck passes, runtime throws**. Tests now load the genuine bundle (`tests/host-slots.ts`); the plugin's client only references it as a type, so runtime is unaffected |
+| `classifyPiAiError` | 🟡 Signature becomes `(message, status, rawStopReason)`; TIMEOUT/TRANSPORT move verbatim into a `transportCode` helper; `EMPTY_RESPONSE` is new. **Key point**: `status` now feeds the first rule, so the HTTP status this shim answers with became an input to classification. Added a 7-kind × 2-reading parity test, plus a mutation check that it is not vacuous |
+| `parseChunkUsage` (pi-ai 1.9.0) | 🟡 Cache-hit detection and `input = prompt − cacheRead − cacheWrite` are byte-identical; only an OpenRouter billing path was added → re-extracting the fixture is enough |
+| `dsh-client-ui-settings-plugins` | 🟡 No 0.3.0-line version exists (stopped at 0.2.2-rc.5) and the plugin only kept an `import type {}` leftover → removed from peer / dev / `dsh.client.inject` |
+| Peer range | 🔴 Fifth branch `>=0.3.0-rc.1 <0.4.0-0` added (the same tuple rule, fourth time) |
+| Regression | `pnpm run check` green (1535 passed / 18 skipped) |
+
+> Section-by-section diffs, why the extraction script moved to pattern-based
+> locating, and what was deliberately left alone are in
+> [`docs/DSH-0.3.0-RC1-FOLLOWUP.md`](docs/DSH-0.3.0-RC1-FOLLOWUP.md).
 
 ## Security notes
 

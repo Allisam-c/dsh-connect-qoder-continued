@@ -28,20 +28,26 @@ function manifest(): {
 }
 
 /**
- * The declared range, in its **two-branch** form.
+ * The declared range, in its **per-tuple branch** form.
  *
- * 为什么需要两条分支：node-semver 只有当范围里*某个*比较符与该版本的
+ * 为什么需要多条分支：node-semver 只有当范围里*某个*比较符与该版本的
  * `major.minor.patch` 元组完全一致、且自身也带预发布标签时，才会放行预发布版本。
  * `>=0.1.7-rc.1 <0.3.0-0` 看着很宽，但在 `0.2.0` 元组上没有任何带预发布标签的
  * 比较符，于是把整条 `0.2.0-rc.*` 线**静默**排除——而 `0.2.0-rc.2` 恰好是
  * `@deepseek-ai/dsh` 当前 `latest`。用户侧表现为 `ERESOLVE`，还得自己手工绕过。
  * 见 awesome-dsh-plugin contributing.md「peer range without an explicit
  * prerelease branch」一条。
+ *
+ * 同一道理，`0.3.0-rc.1`（桌面端 0.3.0 线，宿主包发布于 2026-12-12）必须有
+ * **自己的** `>=0.3.0-rc.1` 分支：`>=0.2.2-rc.1 <0.3.0-0` 那一支在 0.3.0 元组上
+ * 既没有开口也没有预发布比较符，光把上界抬到 `<0.4.0-0` 是不够的。
  */
 const LOWER_BOUND = '>=0.1.7-rc.1'
 const BRANCH_0_2 = '>=0.2.0-rc.1'
 const UPPER_BOUND = '<0.3.0-0'
-const DECLARED_RANGE = `${LOWER_BOUND} <0.2.0-0 || ${BRANCH_0_2} ${UPPER_BOUND} || >=0.2.1-rc.1 ${UPPER_BOUND} || >=0.2.2-rc.1 ${UPPER_BOUND}`
+const BRANCH_0_3 = '>=0.3.0-rc.1'
+const CEILING_0_3 = '<0.4.0-0'
+const DECLARED_RANGE = `${LOWER_BOUND} <0.2.0-0 || ${BRANCH_0_2} ${UPPER_BOUND} || >=0.2.1-rc.1 ${UPPER_BOUND} || >=0.2.2-rc.1 ${UPPER_BOUND} || ${BRANCH_0_3} ${CEILING_0_3}`
 
 /**
  * Pre-releases that have actually been published for DSH packages, split by the
@@ -106,6 +112,9 @@ const ADMITTED_PRERELEASES = [
   // 同样不需要新分支（0.2.2 元组已被第四支整段放行）。
   '0.2.2-rc.4',
   '0.2.2-rc.5',
+  // 0.3.0 元组：桌面端 0.3.0-rc.1（宿主包发布于 2026-12-12）。与 0.2.1/0.2.2
+  // 同一个坑——`>=0.2.2-rc.1` 只对 `0.2.2` 元组开口，所以必须新开第五支。
+  '0.3.0-rc.1',
 ]
 
 /** Published, but deliberately outside the declared range. */
@@ -114,7 +123,6 @@ const EXCLUDED_PRERELEASES = [
   '0.1.7-alpha.2',
   '0.2.1-alpha.1', // only ever shipped on the `alpha` dist-tag, and sorts BEFORE 0.2.1-rc.1
   '0.2.1-alpha.2',
-  '0.3.0-rc.1', // above the declared ceiling
 ]
 
 /**
@@ -187,7 +195,6 @@ describe('declared DSH host line', () => {
       '@deepseek-ai/dsh-client-locale',
       '@deepseek-ai/dsh-client-ui-renderer',
       '@deepseek-ai/dsh-client-ui-settings',
-      '@deepseek-ai/dsh-client-ui-settings-plugins',
       '@deepseek-ai/dsh-client-ui-slots',
     ]))
   })
@@ -208,10 +215,10 @@ describe('declared DSH host line', () => {
   })
 
   it('the upper bound really blocks the next line\'s prereleases', () => {
-    expect(satisfiesRange('0.3.0-0', declaredRange())).toBe(false)
-    expect(satisfiesRange('0.3.0-rc.1', declaredRange())).toBe(false)
-    expect(satisfiesRange('0.3.0', declaredRange())).toBe(false)
-    // 0.2.x 线仍放行（当前 DSH 线未到 0.3）。
+    expect(satisfiesRange('0.4.0-0', declaredRange())).toBe(false)
+    expect(satisfiesRange('0.4.0-rc.1', declaredRange())).toBe(false)
+    expect(satisfiesRange('0.4.0', declaredRange())).toBe(false)
+    // 0.2.x 线继续放行（0.3 线现在也有自己的分支了）。
     expect(satisfiesRange('0.2.0', declaredRange())).toBe(true)
   })
 
@@ -244,7 +251,7 @@ describe('declared DSH host line', () => {
   })
 
   it('does not silently admit the line above the declared ceiling', () => {
-    expect(satisfiesRange('0.3.0-rc.1', declaredRange())).toBe(false)
+    expect(satisfiesRange('0.4.0-rc.1', declaredRange())).toBe(false)
     expect(satisfiesRange('1.0.0-rc.1', declaredRange())).toBe(false)
   })
 
@@ -272,11 +279,13 @@ describe('declared DSH host line', () => {
     }
   })
 
-  it('host gate: the ceiling still bites on 0.3.x and above', () => {
+  it('host gate: the ceiling still bites on 0.4.x and above', () => {
     const hostAdmits = (v: string): boolean =>
       semver.satisfies(v, declaredRange(), { includePrerelease: true })
     // includePrerelease 放宽的是「预发布标签」，不是「主次版本」。
-    expect(hostAdmits('0.3.0-rc.1')).toBe(false)
+    expect(hostAdmits('0.3.0-rc.1')).toBe(true)
+    expect(hostAdmits('0.3.9-rc.99')).toBe(true)
+    expect(hostAdmits('0.4.0-rc.1')).toBe(false)
     expect(hostAdmits('1.0.0-rc.1')).toBe(false)
   })
 
