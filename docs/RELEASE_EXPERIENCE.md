@@ -461,6 +461,13 @@ POST 挂起等 release，GET 立刻回当前进度。
 **判据始终是 packument 的 `time['X.Y.Z']` + `dist.shasum`**，这两条不需要下载 tarball；
 真要比对字节时再放宽几分钟，别因为 404 就重发。
 
+> **1.0.1 起这条判据换了对照物**：`dist.shasum` 要与**流水线日志**的 `npm notice shasum`
+> 比，不再与本机 `npm pack --dry-run` 比。OIDC 链路把构建挪到 Linux runner 上，而本机
+> Windows 打不出 `lib/bin.js` 的执行位（`0755` vs `0644`）——1.1.0 实测：33 个文件同名同序、
+> 逐个 sha256 全等，只有那一个权限位不同，于是整包 shasum 必然对不上。上面 1.4.0 / 1.19.1
+> 那两次「与本地 dry-run 逐字相同」的记录**没有错**，它们是本机 `npm publish` 的老链路。
+> 完整说明见 [`RELEASING.md`](../RELEASING.md) 第 8 步。
+
 ### 10.2 视觉改动要**真的渲染出来量**，别读 CSS 推
 
 1.4.0 的间距问题（说明行距分隔线只剩 4 CSS px、「账号池」标题在两条线之间偏上 4px）
