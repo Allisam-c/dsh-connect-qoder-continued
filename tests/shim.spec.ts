@@ -1,10 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { classifyPiAiError, hostRendersOwnCopy, verifyFixtureAgainstInstalledHost } from './host-piai.ts'
+import { classifyPiAiError, hostParseChunkUsage, hostRendersOwnCopy, verifyFixtureAgainstInstalledHost } from './host-piai.ts'
 import { createQoderShim, hostFailureMessage, hostFailureMessageOf, hostMessageText, retryAfterNote, type QoderShim, type QoderShimOptions, type QoderServingAccount } from '../src/shim.ts'
 import { failoverNoticeText } from '../src/failover-notice.ts'
 import { QoderUpstreamError, classifyFailure, type QoderUpstreamClient, type UpstreamErrorKind } from '../src/upstream.ts'
-import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
 
 const shims: QoderShim[] = []
 
@@ -217,20 +215,13 @@ describe('Qoder shim chat translation', () => {
    *
    * 前面那条只证明「我们写进了帧里」。可 issue #4 的症状是「宿主显示 0%」，
    * 而写对位置与宿主读对位置是两件事 —— 只断言前者，等于假设宿主一定会读。
-   * 所以这里把宿主 `parseChunkUsage` 的原文（从 app.asar 提取，见
-   * `tests/host-usage-parsing.spec.ts`）拿来执行一遍。
+   * 所以这里把宿主 `parseChunkUsage` 的原文（从 app.asar 提取，执行体见
+   * `tests/host-piai.ts` 的 `hostParseChunkUsage`）拿来跑一遍。
    *
    * 这是本仓库付过一次学费的教训：手抄宿主实现做断言，两份一起漂移，测试
    * 全绿而线上照坏。
    */
   it('the frame it writes is read back by the HOST parser as a non-zero cache read', async () => {
-    const fixture = JSON.parse(readFileSync(
-      fileURLToPath(new URL('./fixtures/host-usage-parsing.json', import.meta.url)), 'utf8',
-    )) as { calculateCost: string, parseChunkUsage: string }
-    const hostParse = new Function(
-      `${fixture.calculateCost}\n${fixture.parseChunkUsage}\nreturn parseChunkUsage;`,
-    )() as (u: Record<string, unknown>, m: unknown) => { input: number, cacheRead: number }
-
     const upstream = {
       chatStream: async (_c: string, _m: string, _msgs: unknown[], options: { onDelta: (d: Delta) => void }) => {
         options.onDelta({ ...delta('Hello'), inputTokens: 2038, outputTokens: 38, cachedTokens: 2032 })
@@ -240,7 +231,7 @@ describe('Qoder shim chat translation', () => {
     const text = await (await chat(shim, {})).text()
     const chunks = parseSse(text) as Array<{ usage?: Record<string, unknown> }>
     const raw = chunks.at(-1)!.usage!
-    const parsed = hostParse(raw, { cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } })
+    const parsed = hostParseChunkUsage(raw)
     expect(parsed.cacheRead).toBe(2032)
     expect(parsed.input).toBe(2038 - 2032)
   })
@@ -822,6 +813,43 @@ describe('写给宿主的失败文案：宿主正则分类器必须读对', () =
     // 自检直接读装机 asar 逐字比对。宿主没装（CI）时返回 undefined，跳过即可。
     const check = verifyFixtureAgainstInstalledHost()
     if (check !== undefined) expect(check).toEqual({ ok: true })
+  })
+
+  it('宿主 0.3.0 起把 HTTP 状态一并交给分类器：本 shim 挑的状态不翻转任何一档', async () => {
+    // 0.2.2 线上 `classifyPiAiError` 只有 `message` 一个参数，宿主**只从文案**判；
+    // 于是 `ERROR_MAP` 里那些状态只是给 pi-ai 看的。0.3.0-rc.1 的 `mapStopReason`
+    // 改成 `classifyPiAiError(text, failedResponse(text, response)?.status, rawStopReason)`
+    // —— 非传输层的失败会把**本 shim 回给 pi-ai 的那个 HTTP 状态**当成 `status`
+    // 传进去，`statusSource` 因此不再来自文案，而 `isQuotaExceededError` 之前那道
+    // `/\b(?:401|403)\b/` 现在直接读它。
+    //
+    // 这条用例钉的是由此产生的**新约束**：将来若有人为了贴合上游，把配额档从
+    // 429 改回 403（上游确实就是回 403），旧宿主照样读成 QUOTA，新宿主第一道就
+    // 落到 AUTH ——「额度已用尽」又变回「API 密钥无效」。所以两侧都要断言。
+    const cases: Array<[UpstreamErrorKind, number, string]> = [
+      ['auth', 401, 'AUTH'],
+      ['quota-exhausted', 403, 'QUOTA'],
+      ['rate-limited', 429, 'RATE_LIMIT'],
+      ['invalid-request', 400, 'INVALID_REQUEST'],
+      ['content-policy', 406, 'INVALID_REQUEST'],
+      ['transient', 503, 'SERVER'],
+      ['unknown', 500, 'SERVER'],
+    ]
+    for (const [kind, upstreamStatus, expected] of cases) {
+      const shim = await startShim({
+        upstream: {
+          chatStream: async () => {
+            throw new QoderUpstreamError(kind, `${upstreamStatus} upstream failure`, upstreamStatus)
+          },
+        } as unknown as QoderUpstreamClient,
+      })
+      const resp = await chat(shim, {})
+      const data = (await resp.json()) as { error: { message: string } }
+      // 旧宿主的读法：pi-ai 把状态拼在文本最前，`LEADING_HTTP_STATUS` 取它。
+      expect(classifyPiAiError(`${resp.status} ${data.error.message}`)).toBe(expected)
+      // 新宿主的读法：文案 + 形参 `status`（净化后正文里已没有裸 401/403）。
+      expect(classifyPiAiError(data.error.message, resp.status)).toBe(expected)
+    }
   })
 
   it('配额失败（上游用 403 承载 code 110）必须被读成配额，不是 AUTH', async () => {

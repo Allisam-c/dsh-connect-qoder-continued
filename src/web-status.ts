@@ -505,7 +505,17 @@ export function registerQoderWebRoutes(ctx: Context, deps: QoderWebRouteDeps): Q
 
   const mount = (path: string, handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>) => {
     try {
-      const dispose = ctx.webServer.register({ kind: 'exact', path, handler })
+      // `auth: 'required'` 是**显式写出来的**，不是省略掉的那个默认值：宿主从
+      // 0.2.2-rc.2 起把 `webServer.register` 的缺省策略定为 `required`
+      // （`dsh-host-webserver` 的 `authPolicy` = `auth ?? "required"`），准入决策
+      // 由 `dsh-client-connection` 挂在 `webserver/authorize` 这个 bail 钩子上完成
+      // ——先来源围栏（Host/Origin，不过就 403），再 Cookie/Token 认证。这些路由
+      // 因此只在宿主认得的用户会话下可达，插件里没有第二条认证链路。
+      // 之所以不把「反正默认如此」当成答案：默认属于宿主，改天变了这里会静默变成
+      // 公开路由；写死之后，`tests/web-status.spec.ts` 的注册断言能守住它。
+      // 低于 0.2.2-rc.2 的宿主没有这套准入层（路由一律公开），所以 `package.json`
+      // 用 `engines.dsh` 把下限抬到同一个版本（见该字段旁的说明）。
+      const dispose = ctx.webServer.register({ kind: 'exact', path, handler, auth: 'required' })
       if (typeof dispose === 'function') disposers.push(dispose)
     } catch {
       // A route already registered (e.g. re-inject) is fine; watch for it at shutdown.

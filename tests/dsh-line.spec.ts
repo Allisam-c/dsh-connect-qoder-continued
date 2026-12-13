@@ -21,6 +21,7 @@ import { describe, expect, it } from 'vitest'
 const repoRoot = new URL('../', import.meta.url)
 
 function manifest(): {
+  engines?: unknown
   peerDependencies?: Record<string, string>
   devDependencies?: Record<string, string>
 } {
@@ -28,20 +29,67 @@ function manifest(): {
 }
 
 /**
- * The declared range, in its **two-branch** form.
+ * 清单里声明的 `engines.dsh`，按**宿主读它的方式**取。
  *
- * 为什么需要两条分支：node-semver 只有当范围里*某个*比较符与该版本的
+ * `dsh-app-boot` 的 `unmetRequirements`：`engines` 不是对象、或 `engines.dsh`
+ * 不是字符串，整个清单在兼容性检查里就**读不了**（直接拒绝该包）；而只要
+ * `engines.dsh` 存在，它**单独决定结果**，`@deepseek-ai/dsh-*` 的 peer 范围从此
+ * 不参与（v0.2.1-alpha.3 起，见宿主 `upgrade-guide/plugin-engines-dsh`）。
+ * 所以这里宁可当场抛错，也不要一个静默为 `undefined` 的下界。
+ */
+function enginesDsh(): string {
+  const engines = manifest().engines
+  if (typeof engines !== 'object' || engines === null) throw new Error('engines 必须是对象')
+  const range = (engines as { dsh?: unknown }).dsh
+  if (typeof range !== 'string' || range.trim() === '') throw new Error('engines.dsh 必须是非空字符串')
+  return range
+}
+
+/**
+ * 宿主兼容门禁对 `engines.dsh` 的读法（逐字对齐 `dsh-app-boot`）：
+ * `semver.satisfies(runtimeVersion, range, { includePrerelease: true })`。
+ */
+function hostAdmitsEngines(version: string): boolean {
+  return semver.satisfies(version, enginesDsh(), { includePrerelease: true })
+}
+
+/**
+ * The declared range, in its **per-tuple branch** form.
+ *
+ * 为什么需要多条分支：node-semver 只有当范围里*某个*比较符与该版本的
  * `major.minor.patch` 元组完全一致、且自身也带预发布标签时，才会放行预发布版本。
  * `>=0.1.7-rc.1 <0.3.0-0` 看着很宽，但在 `0.2.0` 元组上没有任何带预发布标签的
  * 比较符，于是把整条 `0.2.0-rc.*` 线**静默**排除——而 `0.2.0-rc.2` 恰好是
  * `@deepseek-ai/dsh` 当前 `latest`。用户侧表现为 `ERESOLVE`，还得自己手工绕过。
  * 见 awesome-dsh-plugin contributing.md「peer range without an explicit
  * prerelease branch」一条。
+ *
+ * 同一道理，`0.3.0-rc.1`（桌面端 0.3.0 线，宿主包发布于 2026-12-12）必须有
+ * **自己的** `>=0.3.0-rc.1` 分支：`>=0.2.2-rc.1 <0.3.0-0` 那一支在 0.3.0 元组上
+ * 既没有开口也没有预发布比较符，光把上界抬到 `<0.4.0-0` 是不够的。
  */
 const LOWER_BOUND = '>=0.1.7-rc.1'
+/**
+ * `engines.dsh` 的范围（逐字与 `package.json` 对齐，见下面那组用例）。
+ *
+ * 为什么是**两条分支带上下界**，而不是 `>=0.2.2-rc.2` 一支走天下：
+ *
+ * 1. 下界 `0.2.2-rc.2` 是宿主路由准入层生效的那一版（见
+ *    `engines.dsh 的下界就是路由准入生效的那一版`）；低于它的宿主没有准入层，
+ *    我们的 `/plugins/...` 路由是**公开**的，不该再声明兼容。
+ * 2. 上界必须有：一旦清单里有 `engines.dsh`，`@deepseek-ai/dsh-*` 的 peer 范围
+ *    就完全不参与兼容判定（宿主 upgrade-guide 原文 "decides alone and those peers
+ *    are ignored"）。peer 里那条 `<0.4.0-0` 从此失效，天花板得在 engines 自己重写。
+ * 3. 仍然要**逐元组开分支**：预发布元组规则对这条范围同样成立，0.3.0 线需要
+ *    自己的 `>=0.3.0-rc.1`，与 peer 那份是同一个坑。
+ */
+const ROUTE_ADMISSION_FLOOR_RANGE_BRANCH_0_2 = '>=0.2.2-rc.2 <0.3.0-0'
+const ROUTE_ADMISSION_FLOOR_RANGE_BRANCH_0_3 = '>=0.3.0-rc.1 <0.4.0-0'
 const BRANCH_0_2 = '>=0.2.0-rc.1'
 const UPPER_BOUND = '<0.3.0-0'
-const DECLARED_RANGE = `${LOWER_BOUND} <0.2.0-0 || ${BRANCH_0_2} ${UPPER_BOUND} || >=0.2.1-rc.1 ${UPPER_BOUND} || >=0.2.2-rc.1 ${UPPER_BOUND}`
+const BRANCH_0_3 = '>=0.3.0-rc.1'
+const CEILING_0_3 = '<0.4.0-0'
+const DECLARED_RANGE = `${LOWER_BOUND} <0.2.0-0 || ${BRANCH_0_2} ${UPPER_BOUND} || >=0.2.1-rc.1 ${UPPER_BOUND} || >=0.2.2-rc.1 ${UPPER_BOUND} || ${BRANCH_0_3} ${CEILING_0_3}`
 
 /**
  * Pre-releases that have actually been published for DSH packages, split by the
@@ -106,6 +154,9 @@ const ADMITTED_PRERELEASES = [
   // 同样不需要新分支（0.2.2 元组已被第四支整段放行）。
   '0.2.2-rc.4',
   '0.2.2-rc.5',
+  // 0.3.0 元组：桌面端 0.3.0-rc.1（宿主包发布于 2026-12-12）。与 0.2.1/0.2.2
+  // 同一个坑——`>=0.2.2-rc.1` 只对 `0.2.2` 元组开口，所以必须新开第五支。
+  '0.3.0-rc.1',
 ]
 
 /** Published, but deliberately outside the declared range. */
@@ -114,7 +165,6 @@ const EXCLUDED_PRERELEASES = [
   '0.1.7-alpha.2',
   '0.2.1-alpha.1', // only ever shipped on the `alpha` dist-tag, and sorts BEFORE 0.2.1-rc.1
   '0.2.1-alpha.2',
-  '0.3.0-rc.1', // above the declared ceiling
 ]
 
 /**
@@ -187,7 +237,6 @@ describe('declared DSH host line', () => {
       '@deepseek-ai/dsh-client-locale',
       '@deepseek-ai/dsh-client-ui-renderer',
       '@deepseek-ai/dsh-client-ui-settings',
-      '@deepseek-ai/dsh-client-ui-settings-plugins',
       '@deepseek-ai/dsh-client-ui-slots',
     ]))
   })
@@ -208,10 +257,10 @@ describe('declared DSH host line', () => {
   })
 
   it('the upper bound really blocks the next line\'s prereleases', () => {
-    expect(satisfiesRange('0.3.0-0', declaredRange())).toBe(false)
-    expect(satisfiesRange('0.3.0-rc.1', declaredRange())).toBe(false)
-    expect(satisfiesRange('0.3.0', declaredRange())).toBe(false)
-    // 0.2.x 线仍放行（当前 DSH 线未到 0.3）。
+    expect(satisfiesRange('0.4.0-0', declaredRange())).toBe(false)
+    expect(satisfiesRange('0.4.0-rc.1', declaredRange())).toBe(false)
+    expect(satisfiesRange('0.4.0', declaredRange())).toBe(false)
+    // 0.2.x 线继续放行（0.3 线现在也有自己的分支了）。
     expect(satisfiesRange('0.2.0', declaredRange())).toBe(true)
   })
 
@@ -244,7 +293,7 @@ describe('declared DSH host line', () => {
   })
 
   it('does not silently admit the line above the declared ceiling', () => {
-    expect(satisfiesRange('0.3.0-rc.1', declaredRange())).toBe(false)
+    expect(satisfiesRange('0.4.0-rc.1', declaredRange())).toBe(false)
     expect(satisfiesRange('1.0.0-rc.1', declaredRange())).toBe(false)
   })
 
@@ -272,12 +321,68 @@ describe('declared DSH host line', () => {
     }
   })
 
-  it('host gate: the ceiling still bites on 0.3.x and above', () => {
+  it('host gate: the ceiling still bites on 0.4.x and above', () => {
     const hostAdmits = (v: string): boolean =>
       semver.satisfies(v, declaredRange(), { includePrerelease: true })
     // includePrerelease 放宽的是「预发布标签」，不是「主次版本」。
-    expect(hostAdmits('0.3.0-rc.1')).toBe(false)
+    expect(hostAdmits('0.3.0-rc.1')).toBe(true)
+    expect(hostAdmits('0.3.9-rc.99')).toBe(true)
+    expect(hostAdmits('0.4.0-rc.1')).toBe(false)
     expect(hostAdmits('1.0.0-rc.1')).toBe(false)
+  })
+
+  it('engines.dsh 存在且是宿主读得懂的非空字符串', () => {
+    // 声明错形状不是「没生效」那么简单：`engines` 非对象或 `engines.dsh` 非字符串
+    // 会让清单在兼容性检查里**读不了**，整包被拒（宿主 upgrade-guide
+    // `plugin-engines-dsh` 原文）。`enginesDsh()` 本身就是这条断言。
+    expect(enginesDsh()).toBe(`${ROUTE_ADMISSION_FLOOR_RANGE_BRANCH_0_2} || ${ROUTE_ADMISSION_FLOOR_RANGE_BRANCH_0_3}`)
+  })
+
+  it('engines.dsh 的下界就是路由准入生效的那一版', () => {
+    // 下限不是随手写的「更新的数」：0.2.2-rc.2 是宿主把 `webServer.register` 的
+    // 缺省策略定成 `required`、并由 `dsh-client-connection` 挂上
+    // `webserver/authorize` 的那一版（装机 asar 里 `authPolicy` = `auth ?? "required"`，
+    // 另见宿主 upgrade-guide `v0.2.2-rc.2/connection-page-peer`）。低于它的宿主
+    // 没有准入层——我们的路由在那儿是公开的，所以**不该**再声明兼容。
+    for (const version of ['0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.5', '0.2.9-rc.99', '0.3.0-rc.1']) {
+      expect(hostAdmitsEngines(version), `engines.dsh must admit ${version}`).toBe(true)
+    }
+    for (const version of ['0.2.2-rc.1', '0.2.1-rc.5', '0.1.7-rc.2']) {
+      expect(hostAdmitsEngines(version), `无准入层的宿主必须被拒：${version}`).toBe(false)
+    }
+  })
+
+  it('engines.dsh 自己带上下界 —— 声明它之后 peer 范围不再兜底', () => {
+    // 这是声明 `engines.dsh` 的**代价**，也是最容易漏的一点：只要它存在，
+    // `@deepseek-ai/dsh-*` 的 peer 范围就完全不参与判定（宿主 upgrade-guide 原文：
+    // "an own engines.dsh range decides alone and those peers are ignored"）。
+    // 于是 peer 里那条 `<0.4.0-0` 的天花板从此失效——除非 engines 自己写一条。
+    // 少了它，将来某个未测的 0.4.x 会被静默判成「兼容」，正是本仓库反复吃过的那类坑。
+    expect(hostAdmitsEngines('0.4.0-rc.1')).toBe(false)
+    expect(hostAdmitsEngines('1.0.0-rc.1')).toBe(false)
+    // 与 peer 那份清单对账：准入下界**以下**仍被 peer 放行的宿主，必须有名有姓，
+    // 而不是靠人记——这一批就是「装得上但路由公开暴露」的用户。
+    const belowFloor = ADMITTED_PRERELEASES.filter(v => !hostAdmitsEngines(v))
+    expect(belowFloor).toEqual([
+      '0.1.7-rc.1', '0.1.7-rc.2', '0.2.0-rc.1', '0.2.0-rc.2',
+      '0.2.1-rc.1', '0.2.1-rc.2', '0.2.1-rc.3', '0.2.1-rc.4', '0.2.1-rc.5', '0.2.2-rc.1',
+    ])
+  })
+
+  it('engines.dsh 与 peer 范围同样受预发布元组规则约束', () => {
+    // peer 那套「每个新元组要一条自己的分支」的规则，对 engines.dsh 一样成立：
+    // 宿主的门禁读它时带 `{ includePrerelease: true }`，而 `dsh plugin add` 这条
+    // 路径按标准语义复核 —— 两种读法都必须在**已实测**的宿主上一致放行，
+    // 否则用户会遇到「商店说兼容、装的时候说不兼容」。
+    const standard = (v: string): boolean => semver.satisfies(v, enginesDsh())
+    for (const version of ['0.2.2-rc.2', '0.2.2-rc.5', '0.3.0-rc.1', '0.2.2', '0.3.0']) {
+      expect(standard(version), `标准语义也必须放行已测宿主 ${version}`).toBe(true)
+      expect(hostAdmitsEngines(version)).toBe(true)
+    }
+    // 未开闸的新补丁号 rc：标准语义拒、宿主门禁放行——与 peer 完全同源的行为，
+    // 说明这不是 engines.dsh 引入的新现象，而是同一条元组规则的第二次出现。
+    expect(standard('0.2.3-rc.1')).toBe(false)
+    expect(hostAdmitsEngines('0.2.3-rc.1')).toBe(true)
   })
 
   it('the two semver readings really differ — documented, not assumed', () => {

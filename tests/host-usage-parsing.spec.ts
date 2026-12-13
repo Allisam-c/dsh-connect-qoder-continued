@@ -13,54 +13,24 @@
  *
  *   只断言「我们写了这个字段」挡不住 (b)。所以这里把宿主自己的
  *   `parseChunkUsage` 从 `app.asar` 逐字提取（`tests/fixtures/host-usage-parsing.json`，
- *   提取方式与 `host-piai-classifier.json` 同规）并**执行它**，断言它对我们
- *   写出的帧算出 `cacheRead > 0`。
+ *   提取方式与 `host-piai-classifier.json` 同规）并**执行它**（执行体在
+ *   `tests/host-piai.ts` 的 `hostParseChunkUsage`，宿主那三个与本结论无关的协作者
+ *   在那里以惰性替身顶上），断言它对我们写出的帧算出 `cacheRead > 0`。
  *
  * 宿主升级后若这段文本变了，重新提取即可；若它改了字段位置，这条会立刻转红。
  *
  * @module dsh-connect-qoder/tests/host-usage-parsing
  */
 
-import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-
-interface HostUsageFixture {
-  source: { app: string, module: string, extractedAt: string }
-  parseChunkUsage: string
-  calculateCost: string
-}
-
-const fixture = JSON.parse(
-  readFileSync(fileURLToPath(new URL('./fixtures/host-usage-parsing.json', import.meta.url)), 'utf8'),
-) as HostUsageFixture
-
-/** 宿主 `parseChunkUsage` 的输出形状（它自己那份 usage 对象）。 */
-interface HostUsage {
-  input: number
-  output: number
-  cacheRead: number
-  cacheWrite: number
-  totalTokens: number
-}
-
-/**
- * 执行宿主原文。`calculateCost` 在本用例里无关（它只影响 `cost` 字段），
- * 用一个空函数顶上，避免把宿主的模型定价表也搬进来。
- */
-function hostParseChunkUsage(rawUsage: Record<string, unknown>): HostUsage {
-  const factory = new Function(
-    `${fixture.calculateCost}\n${fixture.parseChunkUsage}\nreturn parseChunkUsage;`,
-  ) as () => (usage: Record<string, unknown>, model: unknown) => HostUsage
-  return factory()(rawUsage, { cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } })
-}
+import { hostParseChunkUsage, hostUsageFixture } from './host-piai.ts'
 
 describe('宿主 parseChunkUsage 读得懂我们写出的 usage 帧', () => {
   it('从 app.asar 提取的原文仍在，且用的是 prompt_tokens_details.cached_tokens', () => {
     // 前置：确认 golden 不是空壳。这几个标识符就是这条链路的关键。
-    expect(fixture.parseChunkUsage).toContain('prompt_tokens_details')
-    expect(fixture.parseChunkUsage).toContain('cached_tokens')
-    expect(fixture.source.module).toContain('openai-completions')
+    expect(hostUsageFixture.parseChunkUsage).toContain('prompt_tokens_details')
+    expect(hostUsageFixture.parseChunkUsage).toContain('cached_tokens')
+    expect(hostUsageFixture.source.module).toContain('openai-completions')
   })
 
   it('我们透传的样子（prompt_tokens_details.cached_tokens）被读成非零 cacheRead', () => {

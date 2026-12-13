@@ -144,6 +144,8 @@ function transferDeps(overrides: Partial<QoderTransferDeps> = {}): QoderTransfer
 interface CapturedEntry {
   path: string
   handler: (req: unknown, res: unknown) => Promise<void> | void
+  /** 宿主 0.2.2-rc.2 起的准入策略；本插件全线走默认 `required`。 */
+  auth?: string
 }
 
 /** Mount against a fake webServer and return the captured handlers. */
@@ -236,6 +238,17 @@ describe('registerQoderWebRoutes registration', () => {
       QODER_TRANSFER_PATH,
       QODER_SAVE_PATH,
     ])
+  })
+
+  it('每条路由都显式声明 auth: required —— 不靠宿主默认值', async () => {
+    // dshmarket 安全说明的那一条：注册了 webServer 路由但「未接入 DSH 宿主准入层」。
+    // 实测宿主 ≥0.2.2-rc.2 的默认已是 `required`（`dsh-host-webserver` 的
+    // `authPolicy`：`auth ?? "required"`），所以「不写」在今天并不等于「公开」——
+    // 但**默认值是宿主的，不是我们的契约**。这里把它写成显式声明，并让下面这条
+    // 断言守住它：哪天默认值翻成 anonymous、或有人新加一条路由忘了带策略，测试先红。
+    const captured = await mountRoutes()
+    expect(captured).toHaveLength(10)
+    expect(captured.map(entry => entry.auth)).toEqual(captured.map(() => 'required'))
   })
 
   it('__save 按槽位合并：保存一个区域不会抹掉另一个区域', async () => {
