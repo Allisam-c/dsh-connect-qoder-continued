@@ -240,9 +240,32 @@ curl -s --noproxy '*' -H "Cache-Control: no-cache" https://registry.npmjs.org/ds
   | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);console.log('latest:',j['dist-tags'].latest);console.log('has X.Y.Z:',!!j.versions['X.Y.Z']);console.log('published:',j.time['X.Y.Z'])})"
 ```
 
-应打印 `latest: X.Y.Z` 与本次发布时间。**再核对 tarball 的 shasum 与本地 `npm pack --dry-run` 输出一致**，确认上传的就是本次构建的代码。
+应打印 `latest: X.Y.Z` 与本次发布时间。
 
-> ⚠️ **先看 packument，别用 tarball 直链下结论（1.2.1 实测）。** packument 与 tarball 是**两个**传播时刻：`time['X.Y.Z']` 出现（约 2 分钟）后，tarball 直链仍可能 **404 约 3 分钟**——返回的是 21 字节的 `{"error":"Not found"}`（`file` 会告诉你那是 JSON 不是 gzip）。**registry 的 `dist.shasum` 与本地 dry-run 一致即已足够**，不需要下载就能核；真要逐字节比对产物，把下载重试放宽到几分钟。把「packument 有版本 + tarball 404」读成失败，会把一次**成功**的发布误判掉。这个滞后**不是固定值**：1.4.0 那次 `latest` 翻转后 tarball 立刻就是 HTTP 200（见 [`docs/RELEASE_EXPERIENCE.md`](docs/RELEASE_EXPERIENCE.md) §10.1），所以「轮询第 N 次仍 404」不能当健康度读——判据始终是 packument 的 `time` 与 `dist.shasum`。
+**发布由流水线做时，shasum 的对照对象是流水线日志，不是本机 dry-run。**
+1.1.0 实测：registry 的 `dist.shasum` 与 `publish` job 日志里的 `npm notice shasum` 逐字相同
+（`092da0a8…0184`），而本机 `npm pack --dry-run` 给的是**另一个值**（`50d00bad…18b3`）。
+差的不是代码：把线上的 tgz 与本机 `npm pack` 的产物逐条比，**33 个文件同名同序、每一个的
+sha256 都相同**，唯一的差别是 **tar 头的一个权限位**——构建脚本会给 `lib/bin.js` 加执行位
+（tsdown 的 `Granting execute permission to lib/bin.js`），而 Windows 上打不出这个位，于是线上
+是 `0755`、本机是 `0644`，整包 shasum 就跟着变。**mtime 不是原因**：两侧所有条目归一到
+同一个 1985-10-26 的时间戳，所以别拿它解释这类差异。
+
+> **为什么这条要写死**：照「与本地 dry-run 一致」去核，会在一次**成功**的发布上判出失败——
+> 而它恰好只在「本机自己 `npm publish`」的老链路里成立。OIDC 链路把构建搬到了 Linux runner 上，
+> 这条判据就悄悄失效了。
+
+所以第 8 步的判据按顺序是：
+
+1. packument 有 `time[X.Y.Z]`、`dist-tags.latest` 已翻转；
+2. registry 的 `dist.shasum` == **流水线日志**的 `npm notice shasum`，且日志末尾有
+   `+ <pkg>@X.Y.Z`（OIDC 发布还会打印 provenance 的 transparency log 索引，可留档）；
+3. 真要证「上传的就是本次构建的代码」，解包比**逐文件 sha256**，不要比整包 shasum。
+
+本机 `npm pack --dry-run` 仍然要跑，但它回答的是另一个问题：**清单对不对**（`tests/`、
+`scripts/`、`docs/audit/` 有没有混进 `files` 白名单），不是字节一致性。
+
+> ⚠️ **先看 packument，别用 tarball 直链下结论（1.2.1 实测）。** packument 与 tarball 是**两个**传播时刻：`time['X.Y.Z']` 出现（约 2 分钟）后，tarball 直链仍可能 **404 约 3 分钟**——返回的是 21 字节的 `{"error":"Not found"}`（`file` 会告诉你那是 JSON 不是 gzip）。**registry 的 `dist.shasum` 与流水线日志的 `npm notice shasum` 一致即已足够**，不需要下载就能核（跨 OS 时它本来就对不上本机 dry-run，见上面那段）；真要逐字节比对产物，把下载重试放宽到几分钟。把「packument 有版本 + tarball 404」读成失败，会把一次**成功**的发布误判掉。这个滞后**不是固定值**：1.4.0 那次 `latest` 翻转后 tarball 立刻就是 HTTP 200（见 [`docs/RELEASE_EXPERIENCE.md`](docs/RELEASE_EXPERIENCE.md) §10.1），所以「轮询第 N 次仍 404」不能当健康度读——判据始终是 packument 的 `time` 与 `dist.shasum`。
 
 > ⚠️ **本机 `~/.npmrc` 可能配置了本地代理**，`npm view` 与普通 `curl` 会走代理并可能读到**缓存的旧版本**，从而把一次**成功**的发布误判成失败。验证发布**只认上面那条 `--noproxy '*'` 的直连命令**，不要用裸 `npm view` 下结论。
 
