@@ -588,8 +588,41 @@ required、所以路由本就在门后」，只在 ≥0.2.3-alpha.1 成立。
 - 新增 `@deepseek-ai/dsh-client-connection` 的 peer / dev 与 workspace override（主树仍钉
   0.3.0-rc.1，与装机宿主同号）。
 
-### 10.4 还没做完的一件事
+### 10.4 真机结果（2026-12-14）
 
-**真机验证**。门会挡掉未认证的读请求，而读路由此前故意不查身份——宿主面板是同源带
-Cookie 的，正常路径应当照常 200，但这必须在 `0.3.0-rc.1` 桌面上跑一遍四行表，
-不能靠产物推断。跑完再推 #22779 的分支并留一条评论（他们的流程：推同分支 + 一条评论）。
+宿主在验证当天又前进了一版：装机 `app.asar` 是 **`@deepseek-ai/dsh-desktop@0.3.0-rc.2`**
+（381 个 `@deepseek-ai/dsh*` 全为 rc.2，cordis 4.2.0 / schemastery 3.20.0 未动，
+asar sha256 前 8 位 `538cc0e2`）。rc.2 新增的唯一一条指南是
+`v0.3.0-rc.2/cua-native-cleanup`，讲的是**从源码构建 DSH 时清理 CUA 旧产物**，与插件无关；
+而 `admit` / `authPolicy` / `webserver/authorize` 在 rc.2 产物里的计数与 rc.1 完全一致，
+所以 `engines.dsh` 不需要为它改动（同元组，`>=0.3.0-rc.1` 已覆盖）。
+
+用 `link:` 把本仓库 1.2.0 挂进 `~/.dsh/profiles/desktop` 重启后跑四行表：
+
+| 请求 | 结果 |
+| --- | --- |
+| 伪造 `Origin: https://evil.com` | **403** |
+| `Sec-Fetch-Site: cross-site` | **403** |
+| 裸请求（无 Cookie、无 Origin） | **401** |
+| 浏览器内打开用量卡片 | **200**，对话正常 |
+
+**但前三行不是我们的门答的**，这一点必须写下来：拒绝响应的 `Content-Type` 缺失、
+正文是裸文本 `forbidden` / `unauthorized`，而 `src/web-status.ts` 的 `json()` 必定写
+`application/json; charset=utf-8` + `{"error":"unauthorized"}`。也就是说请求在**宿主**的
+准入链就被挡下，没走到 handler。
+
+所以这次真机实际证明的是两件事：
+
+1. ≥0.2.3-alpha.1 的宿主确实执行 `auth`（与 §10.1 的产物结论一致）；
+2. 我们新加的那道门**不会误伤正常路径**——这是本次唯一可能伤到用户的地方（读路由
+   以前不查身份，门一上就可能把面板挡成 401）。
+
+而「0.2.x 上由插件这道门兜住」仍然只有单元用例背书（拒绝时不进 handler、缺 service
+答 503、抛错答 503、注册层 fail closed）：手上没有 0.2.x 真机，那批宿主的产物里也
+没有能执行 `auth` 的代码。这条局限要跟着这版一起说清楚，别让 Release 正文读成
+「跨线实测通过」。
+
+**顺带一个发现**：升级到 rc.2 时，桌面端把本插件从 profile 的 `dependencies` 与
+`dsh.profile.bundles` 两处**一并摘掉**了（同批其它插件各自升了一位）。profile 级
+`cordis.patch.yml` 里那段 `id: dsh-connect-qoder-continued` 仍在，PAT 与模型开关没丢
+——再次印证「配置与 bundle 生命周期是两件事」。重新 link 即恢复。
