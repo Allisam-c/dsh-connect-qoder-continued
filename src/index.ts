@@ -25,6 +25,9 @@
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { AdapterRegistrationHandle, DirectoryRegistrationHandle } from '@deepseek-ai/dsh-llm'
+// 只要类型：connection 包的 `rpc-host.d.ts` 给 cordis 的 Context 增广了 `connection`。
+// 不引这一行，下面 `ctxWithWeb.connection.admit(req)` 就无从校验（运行时零开销）。
+import type {} from '@deepseek-ai/dsh-client-connection'
 import { QoderUpstreamClient } from './upstream.ts'
 import { failoverNoticeText, queuedFailoverNoticeText, upstreamDownFailoverNoticeText } from './failover-notice.ts'
 import type { QoderUsage, QoderChatDelta, QoderRegion, QoderUpstreamError, UpstreamErrorKind, QoderCampaignFeed } from './upstream.ts'
@@ -2466,9 +2469,17 @@ function displayModels(region: QoderRegion): readonly QoderModelInfo[] {
   // 宿主存活心跳：卡片用于「存活判定 / 一键不再显示」。
   void writeHostHeartbeat()
 
-  // 浏览器路由（webServer 可选注入；缺失时卡片读镜像即可）。
-  ctx.inject(['webServer'], (ctxWithWeb) => {
+  // 浏览器路由（webServer + connection 一起注入）。
+  //
+  // 为什么把 `connection` 也列进 inject：路由的准入门要问它（见
+  // `QoderWebRouteDeps.admitRequest`）。列进来之后，宿主没有 connection service 时
+  // 这个回调根本不跑 —— 一条路由都不注册，比「注册了但每次都 503」更干净，也是
+  // 市场评审接受过的 fail-closed 形态。
+  ctx.inject(['webServer', 'connection'], (ctxWithWeb) => {
     registerQoderWebRoutes(ctxWithWeb, {
+      // 宿主自己的准入判定：来源围栏（Host / Origin / Sec-Fetch-Site）+ 凭据。
+      // 0.2.x 走它的 cookie 校验，0.3.x 走已注册的凭据 provider；两边返回形状一致。
+      admitRequest: req => ctxWithWeb.connection.admit(req),
       regionEnabled: region => regionEnabled(config, region),
       regionCreditsShown: region => regionCreditsShown(config, region),
       regionCampaignsShown: region => regionCampaignsShown(config, region),

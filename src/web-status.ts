@@ -243,9 +243,38 @@ export interface QoderSettingsDeps {
   set(field: string, value: unknown): Promise<void>
 }
 
+/**
+ * One admission verdict, shaped exactly like the Host's `PeerAdmission`:
+ * admitted carries a Peer, refused carries the HTTP status to answer with.
+ */
+export type QoderWebAdmission = { peer: unknown } | { rejection: 401 | 403 | 503 }
+
 export interface QoderWebRouteDeps {
   regionEnabled(region: QoderRegion): boolean
   regionCreditsShown(region: QoderRegion): boolean
+  /**
+   * The Host's own admission verdict for one request, taken from
+   * `ctx.connection.admit(request)`.
+   *
+   * WHY THE PLUGIN CALLS IT AT ALL: `webServer.register({ auth: 'required' })` is
+   * not a gate on every host we support. Reading the published artifacts, the code
+   * that honours `auth` (`authPolicy` + the `webserver/authorize` bail hook) first
+   * appears in **0.2.3-alpha.1**; across the whole 0.2.x line `register(route)` is
+   * just `table.set(path, route)` and the `auth` field is ignored. So on 0.2.x
+   * hosts, declaring `required` alone leaves these routes reachable by any page the
+   * operator opens.
+   *
+   * `admit()` is the one API that exists on every line in our range: 0.2.x returns
+   * `{ peer }` / `{ rejection }` off its Host/Origin fence plus the browser cookie,
+   * 0.3.x runs the registered credential providers through the same fence. Its
+   * argument only needs `headers` (plus optional `method` / `url` / `socket`), so a
+   * node `IncomingMessage` fits as-is.
+   *
+   * Absent means FAIL CLOSED: every route answers 503 instead of serving, because
+   * "we asked the Host and got no answer" must never degrade into "serve publicly",
+   * which is the exact state the registry disclosure described.
+   */
+  admitRequest?(request: IncomingMessage): QoderWebAdmission
   /**
    * Whether this region's campaign feed (活动) is shown.
    *
@@ -503,19 +532,47 @@ export function registerQoderWebRoutes(ctx: Context, deps: QoderWebRouteDeps): Q
   const disposers: Array<() => void> = []
   const regionOf = requiredRegion
 
+  /**
+   * The Host's verdict for one request, as an HTTP status; `undefined` admits it.
+   *
+   * 拿不到判定 = 不放行。`admitRequest` 缺失（宿主没挂 connection）、或它自己抛了，
+   * 都答 503：「问了宿主但没有答案」绝不能退化成「公开」——那正是注册表那条安全
+   * 披露所描述的状态，也是这次要改掉的东西。
+   */
+  const admissionStatus = (req: IncomingMessage): number | undefined => {
+    const admit = deps.admitRequest
+    if (admit === undefined) return 503
+    let verdict: QoderWebAdmission
+    try {
+      verdict = admit(req)
+    } catch {
+      return 503
+    }
+    return 'rejection' in verdict ? verdict.rejection : undefined
+  }
+
   const mount = (path: string, handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>) => {
     try {
-      // `auth: 'required'` 是**显式写出来的**，不是省略掉的那个默认值：宿主从
-      // 0.2.2-rc.2 起把 `webServer.register` 的缺省策略定为 `required`
-      // （`dsh-host-webserver` 的 `authPolicy` = `auth ?? "required"`），准入决策
-      // 由 `dsh-client-connection` 挂在 `webserver/authorize` 这个 bail 钩子上完成
-      // ——先来源围栏（Host/Origin，不过就 403），再 Cookie/Token 认证。这些路由
-      // 因此只在宿主认得的用户会话下可达，插件里没有第二条认证链路。
-      // 之所以不把「反正默认如此」当成答案：默认属于宿主，改天变了这里会静默变成
-      // 公开路由；写死之后，`tests/web-status.spec.ts` 的注册断言能守住它。
-      // 低于 0.2.2-rc.2 的宿主没有这套准入层（路由一律公开），所以 `package.json`
-      // 用 `engines.dsh` 把下限抬到同一个版本（见该字段旁的说明）。
-      const dispose = ctx.webServer.register({ kind: 'exact', path, handler, auth: 'required' })
+      // 两道门，各覆盖一半宿主：
+      //  · `auth: 'required'` 是**显式写出来的**，不是省略掉的默认值。执行它的代码
+      //    （`dsh-host-webserver` 的 `authPolicy` = `auth ?? "required"`，加上
+      //    `dsh-client-connection` 挂在 `webserver/authorize` 上的 bail 钩子）**首次
+      //    出现在 0.2.3-alpha.1**——整条 0.2.x 的 `register(route)` 只做
+      //    `table.set(path, route)`，`auth` 字段被原样忽略。写死它而不是靠默认，是
+      //    因为默认值属于宿主：哪天翻了、或有人新增一条漏带策略的路由，
+      //    `tests/web-status.spec.ts` 的注册断言先红。
+      //  · `guarded` 里那次 `admissionStatus()` 才是 0.2.x 上真正生效的门，由插件在
+      //    handler 之前自己问 `ctx.connection.admit(req)`（该 API 从 0.1.7-rc.1 起
+      //    就存在，返回形状 `{ peer }` / `{ rejection }` 跨线一致）。
+      // 两条都不是「第二条身份体系」：判定始终出自宿主，插件只是不再假设宿主会执行它。
+      const guarded = async (req: IncomingMessage, res: ServerResponse) => {
+        const rejection = admissionStatus(req)
+        if (rejection !== undefined) {
+          return json(res, rejection, { error: rejection === 503 ? 'admission-unavailable' : 'unauthorized' })
+        }
+        return handler(req, res)
+      }
+      const dispose = ctx.webServer.register({ kind: 'exact', path, handler: guarded, auth: 'required' })
       if (typeof dispose === 'function') disposers.push(dispose)
     } catch {
       // A route already registered (e.g. re-inject) is fine; watch for it at shutdown.
