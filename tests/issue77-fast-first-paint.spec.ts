@@ -76,6 +76,8 @@ function deps(overrides: Partial<QoderWebRouteDeps> = {}): QoderWebRouteDeps {
   return {
     regionEnabled: () => true,
     regionCreditsShown: () => true,
+    // 默认代表宿主认得这个调用方；准入门本身在 web-status.spec.ts 里钉。
+    admitRequest: () => ({ peer: { id: 'peer-demo' } }),
     store: () => store(),
     credentialSources: () => ({ settingsPat: undefined, envPat: undefined }),
     selectedAccountId: () => undefined,

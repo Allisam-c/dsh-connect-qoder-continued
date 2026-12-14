@@ -108,6 +108,9 @@ function deps(overrides: Partial<QoderWebRouteDeps> = {}): QoderWebRouteDeps {
     offModelKeys: () => [],
     enabledModelKeys: () => ['dfmodel'],
     imageModelKeys: () => ['dfmodel'],
+    // 默认代表「宿主认得这个调用方」：路由用例测的是路由本身，不是准入。
+    // 准入门自己的四种情形（拒绝 / 403 / 缺失 / 抛错）在下面单独一组用例里钉。
+    admitRequest: () => ({ peer: { id: 'peer-demo' } }),
     settings: { describe: () => [], set: async () => {} } as QoderSettingsDeps,
     logger,
     usage: () => ({ usage: { credits: { total: 100, packages: [], expiringSoon: 0 }, atMs: Date.now() } }),
@@ -249,6 +252,81 @@ describe('registerQoderWebRoutes registration', () => {
     const captured = await mountRoutes()
     expect(captured).toHaveLength(10)
     expect(captured.map(entry => entry.auth)).toEqual(captured.map(() => 'required'))
+  })
+
+  // -------------------------------------------------------------------------
+  // 宿主准入门（`ctx.connection.admit`）
+  //
+  // 为什么 `auth: 'required'` 不够：从 npm 产物逐字看过，`dsh-host-webserver` 里
+  // 执行 `auth` 的那套（`authPolicy` + `webserver/authorize` bail 钩子）**首次出现
+  // 于 0.2.3-alpha.1**；整条 0.2.x（0.2.0-rc.1 … 0.2.2-rc.5）的 `register(route)`
+  // 只做 `table.set(path, route)`，`auth` 字段被原样忽略。也就是说在 0.2.x 宿主上，
+  // 「声明了 required」= 什么都没发生。
+  // 而 `@deepseek-ai/dsh-client-connection` 的 `admit(request)` 从 0.1.7-rc.1 起
+  // 就在，返回形状也一致（`{ peer }` / `{ rejection: 401|403|503 }`），所以门要由
+  // 插件在 handler 之前自己调——这也是市场评审接受过的形态（先例 #22761、#21781）。
+  // -------------------------------------------------------------------------
+
+  it('准入门拒绝时，10 条路由一律不执行 handler', async () => {
+    let usageRefreshes = 0
+    let settingsWrites = 0
+    const captured = await mountRoutes(deps({
+      admitRequest: () => ({ rejection: 401 }),
+      refreshUsage: async () => { usageRefreshes += 1 },
+      settings: {
+        describe: () => [],
+        set: async () => { settingsWrites += 1 },
+      } as unknown as QoderSettingsDeps,
+    }))
+    expect(captured).toHaveLength(10)
+    for (const entry of captured) {
+      const rec = response()
+      await entry.handler(request('POST', undefined, entry.path), rec.res)
+      expect({ path: entry.path, status: rec.status() }).toEqual({ path: entry.path, status: 401 })
+    }
+    // 拒绝发生在任何副作用之前：/usage 不该去刷上游，__save 不该写设置。
+    expect(usageRefreshes).toBe(0)
+    expect(settingsWrites).toBe(0)
+  })
+
+  it('来源围栏不过（403）时原样转达，不降级成 200', async () => {
+    const captured = await mountRoutes(deps({ admitRequest: () => ({ rejection: 403 }) }))
+    const rec = response()
+    await findHandler(captured, QODER_USAGE_PATH)(request('GET', undefined, QODER_USAGE_PATH), rec.res)
+    expect(rec.status()).toBe(403)
+  })
+
+  it('拿不到准入门时 fail closed：答 503，绝不放行', async () => {
+    // 这条挡的是「宿主没挂 connection」那一类。#21781 的口径：宁可让路由答 503，
+    // 也不要在没有判定依据时照常应答——否则「接了准入」这句话在缺 service 的宿主上
+    // 就退化成「公开」，而那是披露原本描述的状态。
+    let usageRefreshes = 0
+    const withoutService = deps({ refreshUsage: async () => { usageRefreshes += 1 } })
+    delete withoutService.admitRequest
+    const captured = await mountRoutes(withoutService)
+    for (const entry of captured) {
+      const rec = response()
+      await entry.handler(request('GET', undefined, entry.path), rec.res)
+      expect(rec.status()).toBe(503)
+    }
+    expect(usageRefreshes).toBe(0)
+  })
+
+  it('admit 抛错同样答 503，不降级成公开', async () => {
+    const captured = await mountRoutes(deps({
+      admitRequest: () => { throw new Error('connection service exploded') },
+    }))
+    const rec = response()
+    await findHandler(captured, QODER_USAGE_PATH)(request('GET', undefined, QODER_USAGE_PATH), rec.res)
+    expect(rec.status()).toBe(503)
+  })
+
+  it('准入通过时路由照常应答（门不是把面板挡在门外）', async () => {
+    const captured = await mountRoutes(deps({ admitRequest: () => ({ peer: { id: 'peer-demo' } }) }))
+    const rec = response()
+    await findHandler(captured, QODER_USAGE_PATH)(request('GET', undefined, `${QODER_USAGE_PATH}?region=cn`), rec.res)
+    expect(rec.status()).toBe(200)
+    expect((rec.body() as { credits?: { total: number } }).credits?.total).toBe(100)
   })
 
   it('__save 按槽位合并：保存一个区域不会抹掉另一个区域', async () => {

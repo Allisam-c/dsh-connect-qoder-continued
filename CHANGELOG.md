@@ -2,6 +2,102 @@
 
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 1.2.0 (2026-12-14)
+
+> **把路由的准入门从「靠宿主执行 `auth`」改成「插件自己问宿主」。** 触发点是
+> `awesome-dsh-plugin` 对本插件注册表条目的复核（PR #22779 被打上 `held: author`）：
+> 维护者指出「`engines.dsh` 仍含 `>=0.2.2-rc.2 <0.3.0-0`，而 DSH 0.2.2 不会执行
+> `WebRoute.auth`」。**这一句是对的，1.1.0 的那套结论是错的**，本版把它推翻重来。
+
+### 更正：1.1.0 的两处依据都不成立
+
+逐版本下载 `@deepseek-ai/dsh-host-webserver` 与 `dsh-client-connection` 的 npm 产物
+（两包各 53 个版本，与宿主发布号**逐一对应**——`@deepseek-ai/dsh@X` 把每个
+`dsh-*` 依赖钉死在 `X`），按字符串计数比对：
+
+| 宿主版本 | `authPolicy` | `webserver/authorize` | `requestRejection(` | `admit(` |
+| --- | --- | --- | --- | --- |
+| 0.1.7-rc.1 / rc.2 | 0 | 0 | 有 | 有 |
+| 0.2.0-rc.1 / rc.2 | 0 | 0 | 有 | 有 |
+| 0.2.1-rc.1 … rc.5 | 0 | 0 | 有 | 有 |
+| 0.2.2-rc.1 … rc.5 | 0 | 0 | 有 | 有 |
+| 0.2.3-alpha.1 … 4 | **3** | **1** | 0 | 有 |
+| 0.3.0-alpha.1 / rc.1 | 3 | 1 | 0 | 有 |
+
+- **①「宿主 ≥0.2.2-rc.2 起执行 `auth`」是错的。** 执行它的代码首次出现在
+  **0.2.3-alpha.1**；整条 0.2.x 的 `register(route)` 只有 `table.set(path, route)`，
+  包里 `authorize` / `policy` 出现 0 次，`required` 那几次全是 zod 的 `.required()`。
+  也就是说 1.1.0 在 0.2.x 宿主上写的 `auth: 'required'` 是**装饰**。
+  根因：我把「升级指南目录叫 `v0.2.2-rc.2/connection-page-peer`」当成了「该版本已生效」
+  的证据。指南是按**变更**归档的，不代表发布线——产物才是。
+- **②「`requestRejection` 已不是现行 API，所以无法接入」只在 0.2.3+ 成立。** 它在
+  0.1.7 → 0.2.2 全线都在，而且正是给路由入口用的（0.2.2-rc.5 原文：
+  `requestRejection(request) { const admission = this.admit(request); return "rejection" in admission ? admission.rejection : void 0 }`）。
+  我在 PR #22779 正文里写的那条「更正」因此是错的，已在那条 PR 上撤回。
+
+### 变更：门进插件
+
+- **每条路由在 handler 之前先问 `ctx.connection.admit(req)`**（`src/web-status.ts` 的
+  `admissionStatus()`）。返回形状 `{ peer }` / `{ rejection: 401|403|503 }` 从 0.1.7-rc.1
+  到 0.3.0-rc.1 一致，所以**不需要按版本分叉**——市场先例 #22761 写的是「0.2.x 走
+  `requestRejection`、0.3.x 走 `admit`」，那是按 API 的移除时间对齐；我们统一走两线都在的
+  `admit`，描述也照实写 `admit`，不照抄他们的措辞（评审第一条就是「代码是否与条目声明一致」）。
+- **两道 fail closed，都在「问不到」时关门而不是放行**：
+  ① 注册层 `ctx.inject(['webServer', 'connection'])`——宿主没挂 `connection` 时回调不触发，
+  **一条路由都不注册**（先例 #21781 的口径：宁可路由不存在，答宿主的 404）；
+  ② 请求层 `admit` 缺失或抛错 → 答 **503**。理由：「问了宿主没答案」若退化成「照常应答」，
+  就等于把披露原本描述的那个状态自己实现了一遍。
+- `auth: 'required'` **保留**，但定位改了：宿主从 0.2.3-alpha.1 起才执行它，也就是本版
+  真能装上的那批宿主（0.3.0-rc.1+）上的第二道门，不再是唯一依据。
+- 新增 `@deepseek-ai/dsh-client-connection` 的 peer / dev 声明（此前只字未提，靠
+  `webServer` 一条链），并把 `pnpm-workspace.yaml` 的 overrides 一并补上——主树仍钉在
+  0.3.0-rc.1，与装机宿主同号（`pnpm add` 曾把它解到 0.3.0-rc.2，会让依赖树混线）。
+
+### 变更：宿主范围（下界与 peer 同形）
+
+- `engines.dsh` 从 `>=0.2.2-rc.2 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0` 改为
+  `>=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-rc.1 <0.3.0-0 || >=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0`，
+  与 `@deepseek-ai/dsh-*` peer 范围**同一个字符串**（`tests/dsh-line.spec.ts` 断言两者相等）。
+- **为什么必须同形**：预发布元组规则对 `engines.dsh` 一样成立。`dsh plugin add` 那条路径按
+  node-semver **标准**语义复核，而 `>=0.2.0-rc.1` 只对 `0.2.0` 元组开口——两支写法会把
+  真机基线 `0.2.2-rc.5` 判成不兼容（这条测试就是这么红的）。
+- **放弃 0.1.x**：门在插件里，0.1.7 技术上仍可用（`admit` 就在那儿），但我们没有一台
+  0.1.x 真机。不为没跑过的宿主背书——这是**主动收窄未验证面**，不是它装不上。
+  peer 里那条 `>=0.1.7-rc.1 <0.2.0-0` 分支随之删除（12 个 dsh 包 × peer/dev 共 24 处）。
+- 上界照旧必须自己写：`engines.dsh` 存在时 peer 的 `<0.4.0-0` 不再兜底。
+
+### 代价（有意接受）
+
+- 门一上，**未认证的读请求会拿 401**。本插件的读路由此前是故意不查身份的（只有写路由有
+  自建 `loopbackOrigin`，且 `origin === undefined` 放行）。宿主面板是同源带 Cookie 的，
+  正常路径不受影响，但这条必须真机确认，不能推。
+- 0.3.x 上 `admit` 的强度取决于宿主注册了哪些凭据 provider（`authenticate` 在无 provider
+  时一律 401）。桌面端挂了 Token provider，故正常；这是「门在插件里」这条路线的既有前提。
+
+### 验证
+
+- `pnpm run check` 全绿：typecheck（双树）+ **1547 通过 / 18 跳过** + build。
+- 新增 7 例：`tests/web-status.spec.ts` 5 例（拒绝时 10 条路由一律不进 handler /
+  403 原样转达 / 缺 service 答 503 / `admit` 抛错答 503 / 准入通过照常 200），
+  `tests/index.spec.ts` 2 例（没挂 `connection` 时注册数为 0；挂了则照常注册——
+  对照那条是为了防止前者靠笔误长绿）。
+- `tests/dsh-line.spec.ts` 改判：0.1.x 全线判 false、`0.2.0-rc.1` 起判 true、
+  `engines.dsh == peer 范围`、以及「peer 有而 engines 没有」的名单必须为空。
+- 写这些用例的顺序按本仓库规矩：先加断言跑红（缺 `admitRequest` 时 10 条路由全答 200），
+  再补实现转绿。
+- **真机（2026-12-14，桌面端 `0.3.0-rc.2`，profile `link:` 装载本仓库 1.2.0）**：四行表跑通——
+  伪造 `Origin: https://evil.com` → **403**、`Sec-Fetch-Site: cross-site` → **403**、
+  裸请求（无 Cookie）→ **401**、浏览器内打开卡片 → **200** 且对话正常。
+- **这三行是谁答的，要如实写**：拒绝响应的 `Content-Type` 缺失、正文是裸文本
+  `forbidden` / `unauthorized`，而插件的 `json()` 必定写
+  `application/json; charset=utf-8` + `{"error":"unauthorized"}`——说明请求在**宿主**的
+  准入链就被挡下，根本没走到我们的 handler。所以这次真机证明的是两件事：≥0.2.3-alpha.1
+  上宿主那道门确实生效，且我们新加的门**不会把正常面板挡在门外**（那才是本次唯一
+  可能伤到用户的路径）。至于「0.2.x 上由插件这道门兜住」，仍然只有单元用例背书——
+  那批宿主没有能执行 `auth` 的产物，手上也没有 0.2.x 真机可跑。
+
+---
+
 ## 1.1.0 (2026-12-13)
 
 > **宿主 0.3.0-rc.1 换线适配。** 用户把桌面端升到 `0.3.0-rc.1` 之后本插件**加载不了**，
@@ -111,6 +207,10 @@ constructor`」，12 例红。
 `awesome-dsh-plugin` 作者在 `a70dd66571` 给本插件留了一句「注册了 webServer 路由且
 未接入 DSH 宿主准入层、亦未将 `engines.dsh` 限定为 `>=0.2.3`」，并说「后续若接入
 `connection.requestRejection` / `connection.admit` 或限定宿主版本，欢迎再提 PR 移除」。
+> **⚠️ 本节的两条依据在 1.2.0 被产物实测推翻**（宿主执行 `auth` 从 0.2.3-alpha.1 起，
+> 而 `requestRejection` 在 0.2.x 全线可用）。原文照留是为了记录当时错在哪、为什么错；
+> 现行做法见上面 1.2.0 一节。
+
 实测之后有两点必须先纠正，否则照着做会做错：
 
 - **`connection.requestRejection` 在当前宿主上不存在**。装机 asar 的

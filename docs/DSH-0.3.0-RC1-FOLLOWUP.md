@@ -25,7 +25,7 @@
 | peer 范围覆盖 `0.3.0-rc.1` | 🔴 标准语义判 false —— 第五支 `>=0.3.0-rc.1 <0.4.0-0` 必须补 | **补分支**（已做） |
 | 版本基线测试 `tests/dsh-line.spec.ts` | 🟡 `0.3.0-rc.1` 还躺在排除表里 | **移入放行表**（已做） |
 | 开发依赖树 | 🟡 钉在 0.2.2-rc.5；pi-ai 覆盖曾误取 1.10.0 | **整线升 0.3.0-rc.1、pi-ai 对齐宿主实际的 1.9.0**（已做） |
-| 宿主路由准入（注册表那条安全说明） | 🟡 说明建议的 `connection.requestRejection` **在 0.2.2-rc.2 就被删了**；现行入口是 `webServer.register` 的 `auth` 策略 + 宿主的 `webserver/authorize` 钩子，而缺省已是 `required` | **显式写 `auth: 'required'` + 声明 `engines.dsh` 下界 0.2.2-rc.2**（见 §九） |
+| 宿主路由准入（注册表那条安全说明） | 🟡 1.1.0 那套处置（显式 `auth: 'required'` + `engines.dsh` 下界 0.2.2-rc.2）**依据是错的**：宿主执行 `auth` 从 **0.2.3-alpha.1** 起，整条 0.2.x 忽略该字段；而 `requestRejection` 在 0.2.x 全线可用、`admit` 两线都有 | 见 §十：门搬进插件（`ctx.connection.admit`），下界改 0.2.0-rc.1（1.2.0） |
 
 真机：维护者在 0.3.0-rc.1 桌面端 `link:` 实测通过（§8.4 末）。
 
@@ -295,7 +295,7 @@ function failedResponse(message, response) {
 | `SlotCore is not a constructor` → 12 例转绿 | 座位基数断言跑的是真宿主 bundle，不是手写替身 |
 | usage 两读法（`host-usage-parsing.spec.ts` 5 例） | 1.9.0 原文仍读得出 `cacheRead`；双重计数仍是错的；缺字段仍回到修复前形状 |
 | `每条路由都显式声明 auth: required —— 不靠宿主默认值`（§9.3） | 10 条注册全带 `auth`。写它之前先跑过一次：改代码前 10 个 `undefined` **当场红**，这才算证过缺陷存在 |
-| `engines.dsh` 那组 4 例（`dsh-line.spec.ts`） | 下界=准入生效版（0.2.2-rc.2 放行、rc.1 与 0.2.1 线拒绝）、声明自带上下界（0.4.x/1.0.x 拒绝——这是 `engines.dsh` 接管后唯一的上界来源）、声明形状是宿主读得懂的非空字符串、标准语义与 `includePrerelease` 两套读法在实测宿主上一致 |
+| `engines.dsh` 那组 4 例（`dsh-line.spec.ts`） | 1.2.0 改判：**与 peer 范围同一个字符串**、0.2.0-rc.1 起放行、**0.1.x 全线拒绝**（主动放弃）、上界仍咬住 0.4.x/1.0.x（`engines.dsh` 接管后唯一的上界来源）、声明形状是宿主读得懂的非空字符串、两套读法在实测宿主上一致 |
 
 **变异检验**（证明新用例非空转）：把 `ERROR_MAP['quota-exhausted'].status` 从 `429`
 临时改成 `403`（也就是「照搬上游状态码」那个诱人但错的做法），parity 用例立刻
@@ -316,9 +316,10 @@ function failedResponse(message, response) {
   插件每条失败路径都回一个 ≥400 的响应，`response` 由 pi-ai 带回来。留着夹具里
   的枚举位是为了下次宿主改动时**先看到**。
 - **~~不碰 HTTP 路由的宿主准入层~~**：本条初版写的是「独立于本轮，另开 PR」，实际
-  做在了同一版里（§九）。**没有**接 `connection.requestRejection` /
-  `connection.admit`——前者已被宿主删除，后者是凭据提供方的入口，都不是路由开关。
-  改的是显式 `auth: 'required'` + `engines.dsh` 下界，判据与代价见 §九。
+  做在了同一版里（§九）。§九 当时判「`requestRejection` 已被宿主删除、`admit` 只是
+  凭据提供方入口，所以都不是路由开关，只能显式写 `auth: 'required'` + 抬 `engines.dsh`
+  下界」——**这两句都错**（见 §十）：`requestRejection` 在 0.1.7 → 0.2.2 全线可用且正是
+  路由入口，`admit` 两线都有、形状一致。1.2.0 真的把接了：门在插件里。
 
 ---
 
@@ -422,6 +423,10 @@ CI 上没有宿主，自检退化为跳过。
 
 ## 九、路由准入（dshmarket 安全说明的那一条）
 
+> **⚠️ 本节的两条核心结论已被 §十 推翻**（1.2.0）：宿主执行 `auth` 从
+> **0.2.3-alpha.1** 起而非 0.2.2-rc.2；`connection.requestRejection` 在 0.2.x 全线
+> 可用。原文保留是为了记录「错在哪、为什么错」，现行做法看 §十。
+
 注册表作者在 `a70dd66571` 里给本插件留的说明是：**注册了 webServer 路由且未接入
 DSH 宿主准入层、亦未将 `engines.dsh` 限定为 `>=0.2.3`**。本节是实测结论与处理。
 
@@ -510,3 +515,114 @@ ctx.on("webserver/authorize", (request, policy) => {
 **或限定宿主版本**，欢迎再提 PR 移除该提示」。走的是第二个条件（限定宿主版本），
 外加把默认策略写成显式声明。提 PR 时建议顺带说明 §9.1——`requestRejection` 这个
 API 名在现行宿主上已经不存在，留着会引导下一个插件作者去接一个 `undefined`。
+
+---
+
+## 十、市场复核之后的更正（1.2.0）
+
+`awesome-dsh-plugin` 把我们那条移除披露的 PR（#22779）打了 `held: author`，理由是：
+「`engines.dsh` 仍含 `>=0.2.2-rc.2 <0.3.0-0`，而 DSH 0.2.2 不会执行 `WebRoute.auth`」。
+**这句是对的。** 复查之后，§九 的两条依据都站不住。
+
+### 10.1 证据：逐版本读 npm 产物，而不是读指南目录名
+
+`@deepseek-ai/dsh-host-webserver` 与 `@deepseek-ai/dsh-client-connection` 都是公开包
+（各 53 个版本），且与宿主发布号**逐一对应**——`@deepseek-ai/dsh@X` 的 dependencies 把
+每个 `dsh-*` 钉死在 `X`（实测 0.2.2-rc.5 / 0.2.3-alpha.1 / 0.3.0-rc.1 三档皆然）。
+于是可以直接按宿主版本取产物，把字符串计数当证据：
+
+| 宿主版本 | `authPolicy` | `webserver/authorize` | `requestRejection(` | `admit(` |
+| --- | --- | --- | --- | --- |
+| 0.1.7-rc.1 / rc.2 | 0 | 0 | 有 | 有 |
+| 0.2.0-rc.1 / rc.2 | 0 | 0 | 有 | 有 |
+| 0.2.1-rc.1 … rc.5 | 0 | 0 | 有 | 有 |
+| 0.2.2-rc.1 … rc.5 | 0 | 0 | 有 | 有 |
+| 0.2.3-alpha.1 … 4 | **3** | **1** | 0 | 有 |
+| 0.3.0-alpha.1 / rc.1 | 3 | 1 | 0 | 有 |
+
+0.2.2-rc.5 的 `dsh-host-webserver` 里，`register(route)` 全文就是：
+
+```js
+register(route) {
+    const table = route.kind === "exact" ? this.exact : this.prefixes;
+    if (table.has(route.path)) throw new Error(`webserver: duplicate ${route.kind} route "${route.path}"`);
+    table.set(route.path, route);
+    return () => { table.delete(route.path); };
+}
+```
+
+包里 `authorize` / `policy` 出现 **0** 次；`required` 那 4 次全是 zod 的 `.required()`。
+**结论：整条 0.2.x 上 `auth: 'required'` 不产生任何效果。** §9.2/§9.3 说它「缺省已是
+required、所以路由本就在门后」，只在 ≥0.2.3-alpha.1 成立。
+
+### 10.2 我是怎么错的（值得单独记）
+
+指南目录叫 `upgrade-guide/v0.2.2-rc.2/connection-page-peer`，里面把 `requestRejection`
+列进移除清单，并写「WebServer registrations now accept `auth` … defaulting to `required`」。
+我把**目录名**当成了**生效版本**，于是推出「0.2.2-rc.2 起有准入层」，并据此选了 `engines.dsh`
+的下界。但指南是按**变更**归档的，`v0.2.2-rc.2` 是这条变更被写下来的那一版，不代表
+`dsh-host-webserver@0.2.2-rc.2` 的产物里就有它。
+
+- **教训一：版本生效性只能由产物证明。** 一句「指南说 X 版起」要落成「下载 X 版 tarball，
+  数 `authPolicy`」。
+- **教训二：跨线 API 要按线列表，不要按「现行/已移除」二分。** `requestRejection` 在
+  0.2.3-alpha.1 之后被移除，但在 0.1.7 → 0.2.2 全线可用且正是路由入口——我在 PR 正文里
+  写「它已不是现行 API，所以无法接入」，等于把维护者给的合规路径判成了不可能。
+- 顺带一条**生态实证**：`FelixRaySun/dsh-session-cleanup` 的移除披露 PR #22761（2026-12-13
+  合并）走的正是「0.2.x 用 `requestRejection`、0.3.x 用 `admit`」，并附真机四行表
+  （伪造 Origin → 403、`Sec-Fetch-Site: cross-site` → 403、未认证 → 401、浏览器内 → 200）。
+  同批被加披露的 29 个条目里，**没有一个**靠把 `engines.dsh` 抬到 ≥0.2.3 过关。
+
+### 10.3 1.2.0 的做法
+
+- **门进插件**：`src/web-status.ts` 的 `admissionStatus()` 在每条路由的 handler 之前调
+  `ctx.connection.admit(req)`。`admit` 是**两线唯一都有**且形状一致的那个
+  （`{ peer }` / `{ rejection: 401|403|503 }`），所以我们不按版本分叉；描述也照实只写
+  `admit`，不抄 #22761 的双 API 措辞。
+- **两道 fail closed**：注册层 `ctx.inject(['webServer', 'connection'])`（没挂 connection
+  的宿主一条路由都不注册）；请求层 `admit` 缺失或抛错答 503。
+- **`auth: 'required'` 保留**，但降级为「≥0.2.3-alpha.1 的第二道门」，不再是主要依据。
+- **`engines.dsh` 与 peer 同形**，下界 `0.2.0-rc.1`：门不再依赖宿主版本之后，下界就由
+  「实测到哪一版」决定。**0.1.x 主动放弃**（没有真机），peer 里那条 0.1.7 分支一并删除。
+  同形是必须的：`dsh plugin add` 走标准语义，两支写法会把 `0.2.2-rc.5` 判 false。
+- 新增 `@deepseek-ai/dsh-client-connection` 的 peer / dev 与 workspace override（主树仍钉
+  0.3.0-rc.1，与装机宿主同号）。
+
+### 10.4 真机结果（2026-12-14）
+
+宿主在验证当天又前进了一版：装机 `app.asar` 是 **`@deepseek-ai/dsh-desktop@0.3.0-rc.2`**
+（381 个 `@deepseek-ai/dsh*` 全为 rc.2，cordis 4.2.0 / schemastery 3.20.0 未动，
+asar sha256 前 8 位 `538cc0e2`）。rc.2 新增的唯一一条指南是
+`v0.3.0-rc.2/cua-native-cleanup`，讲的是**从源码构建 DSH 时清理 CUA 旧产物**，与插件无关；
+而 `admit` / `authPolicy` / `webserver/authorize` 在 rc.2 产物里的计数与 rc.1 完全一致，
+所以 `engines.dsh` 不需要为它改动（同元组，`>=0.3.0-rc.1` 已覆盖）。
+
+用 `link:` 把本仓库 1.2.0 挂进 `~/.dsh/profiles/desktop` 重启后跑四行表：
+
+| 请求 | 结果 |
+| --- | --- |
+| 伪造 `Origin: https://evil.com` | **403** |
+| `Sec-Fetch-Site: cross-site` | **403** |
+| 裸请求（无 Cookie、无 Origin） | **401** |
+| 浏览器内打开用量卡片 | **200**，对话正常 |
+
+**但前三行不是我们的门答的**，这一点必须写下来：拒绝响应的 `Content-Type` 缺失、
+正文是裸文本 `forbidden` / `unauthorized`，而 `src/web-status.ts` 的 `json()` 必定写
+`application/json; charset=utf-8` + `{"error":"unauthorized"}`。也就是说请求在**宿主**的
+准入链就被挡下，没走到 handler。
+
+所以这次真机实际证明的是两件事：
+
+1. ≥0.2.3-alpha.1 的宿主确实执行 `auth`（与 §10.1 的产物结论一致）；
+2. 我们新加的那道门**不会误伤正常路径**——这是本次唯一可能伤到用户的地方（读路由
+   以前不查身份，门一上就可能把面板挡成 401）。
+
+而「0.2.x 上由插件这道门兜住」仍然只有单元用例背书（拒绝时不进 handler、缺 service
+答 503、抛错答 503、注册层 fail closed）：手上没有 0.2.x 真机，那批宿主的产物里也
+没有能执行 `auth` 的代码。这条局限要跟着这版一起说清楚，别让 Release 正文读成
+「跨线实测通过」。
+
+**顺带一个发现**：升级到 rc.2 时，桌面端把本插件从 profile 的 `dependencies` 与
+`dsh.profile.bundles` 两处**一并摘掉**了（同批其它插件各自升了一位）。profile 级
+`cordis.patch.yml` 里那段 `id: dsh-connect-qoder-continued` 仍在，PAT 与模型开关没丢
+——再次印证「配置与 bundle 生命周期是两件事」。重新 link 即恢复。

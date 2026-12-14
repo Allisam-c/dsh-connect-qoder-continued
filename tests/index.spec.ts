@@ -360,6 +360,9 @@ describe('Qoder provider registration', () => {
       context = ctx
       await ctx.plugin(LlmRuntime)
       await ctx.plugin(MemorySettings)
+      // 路由现在要问宿主准入（`ctx.connection.admit`）；缺这个 service 时
+      // `ctx.inject(['webServer', 'connection'])` 不触发，一条路由都不注册。
+      ctx.provide('connection', { admit: () => ({ peer: { id: 'peer-demo' } }) } as never)
       ctx.provide('webServer', {
         register: (entry: CapturedRoute) => { routes.push(entry); return () => {} },
       } as never)
@@ -425,6 +428,9 @@ describe('Qoder provider registration', () => {
       await ctx.plugin(LlmRuntime)
       await ctx.plugin(MemorySettings)
       // 挂一个假的 webServer，把插件注册的路由抓下来，好真的去调 /usage。
+      // 路由现在要问宿主准入（`ctx.connection.admit`）；缺这个 service 时
+      // `ctx.inject(['webServer', 'connection'])` 不触发，一条路由都不注册。
+      ctx.provide('connection', { admit: () => ({ peer: { id: 'peer-demo' } }) } as never)
       ctx.provide('webServer', {
         register: (entry: CapturedRoute) => { routes.push(entry); return () => {} },
       } as never)
@@ -521,6 +527,9 @@ describe('Qoder provider registration', () => {
       context = ctx
       await ctx.plugin(LlmRuntime)
       await ctx.plugin(MemorySettings)
+      // 路由现在要问宿主准入（`ctx.connection.admit`）；缺这个 service 时
+      // `ctx.inject(['webServer', 'connection'])` 不触发，一条路由都不注册。
+      ctx.provide('connection', { admit: () => ({ peer: { id: 'peer-demo' } }) } as never)
       ctx.provide('webServer', {
         register: (entry: CapturedRoute) => { routes.push(entry); return () => {} },
       } as never)
@@ -610,6 +619,9 @@ describe('Qoder provider registration', () => {
       context = ctx
       await ctx.plugin(LlmRuntime)
       await ctx.plugin(MemorySettings)
+      // 路由现在要问宿主准入（`ctx.connection.admit`）；缺这个 service 时
+      // `ctx.inject(['webServer', 'connection'])` 不触发，一条路由都不注册。
+      ctx.provide('connection', { admit: () => ({ peer: { id: 'peer-demo' } }) } as never)
       ctx.provide('webServer', {
         register: (entry: CapturedRoute) => { routes.push(entry); return () => {} },
       } as never)
@@ -878,6 +890,9 @@ describe('签到之后：积分重读 + 下一窗刷新时刻进入行与快照'
       await ctx.plugin(LlmRuntime)
       await ctx.plugin(MemorySettings)
       // 挂一个假的 webServer，把插件注册的路由抓下来，好真的去调那条 pool 路由。
+      // 路由现在要问宿主准入（`ctx.connection.admit`）；缺这个 service 时
+      // `ctx.inject(['webServer', 'connection'])` 不触发，一条路由都不注册。
+      ctx.provide('connection', { admit: () => ({ peer: { id: 'peer-demo' } }) } as never)
       ctx.provide('webServer', {
         register: (entry: CapturedRoute) => { routes.push(entry); return () => {} },
       } as never)
@@ -1657,6 +1672,46 @@ describe('凭据被拒要有凭据（issue #6）', () => {
  *
  * 这两条都在**真实挂载**上钉：路由级测试给的是假 dep，证明不了宿主侧的缓存写入。
  */
+describe('路由注册的 fail closed', () => {
+  /**
+   * 宿主没挂 `connection` 时，路由**一条都不注册**。
+   *
+   * 为什么要在注册时刻就断：路由的准入门问的是宿主（`ctx.connection.admit`）。
+   * 如果照旧只注入 `webServer`，缺 connection 的宿主上插件会先把 10 条路由挂上去，
+   * 再在每次请求时答 503 —— 结果仍是「路由存在」，而市场那条披露说的正是「路由存在
+   * 且没门」。`ctx.inject(['webServer', 'connection'])` 把 fail closed 提前到注册：
+   * 问不到准入，就不开门。
+   */
+  it('没有 connection service 时不注册任何路由', async () => {
+    const routes: CapturedRoute[] = []
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(MemorySettings)
+    ctx.provide('webServer', {
+      register: (entry: CapturedRoute) => { routes.push(entry); return () => {} },
+    } as never)
+    await mountQoder(ctx, { regions: { cn: { pat: 'pt-no-connection' } } })
+    expect(routes).toEqual([])
+    await ctx.fiber.dispose()
+    context = undefined
+  })
+
+  it('有 connection service 时照常注册（对照，防止上面那条靠笔误长绿）', async () => {
+    const routes: CapturedRoute[] = []
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(MemorySettings)
+    ctx.provide('connection', { admit: () => ({ peer: { id: 'peer-demo' } }) } as never)
+    ctx.provide('webServer', {
+      register: (entry: CapturedRoute) => { routes.push(entry); return () => {} },
+    } as never)
+    await mountQoder(ctx, { regions: { cn: { pat: 'pt-with-connection' } } })
+    expect(routes.length).toBeGreaterThan(0)
+    await ctx.fiber.dispose()
+    context = undefined
+  })
+})
+
 describe('/usage 每次请求现场刷积分', () => {
   /**
    * 积分读的上游形状：`parseUsage` 认的是 `userQuota` / `addOnQuota` /
@@ -1766,6 +1821,9 @@ describe('/usage 每次请求现场刷积分', () => {
     context = ctx
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(MemorySettings)
+    // 路由现在要问宿主准入（`ctx.connection.admit`）；缺这个 service 时
+    // `ctx.inject(['webServer', 'connection'])` 不触发，一条路由都不注册。
+    ctx.provide('connection', { admit: () => ({ peer: { id: 'peer-demo' } }) } as never)
     ctx.provide('webServer', {
       register: (entry: CapturedRoute) => { routes.push(entry); return () => {} },
     } as never)
@@ -2058,6 +2116,9 @@ describe('档位改写表：400K 在 /usage 文档里读成 500K', () => {
       context = ctx
       await ctx.plugin(LlmRuntime)
       await ctx.plugin(MemorySettings)
+      // 路由现在要问宿主准入（`ctx.connection.admit`）；缺这个 service 时
+      // `ctx.inject(['webServer', 'connection'])` 不触发，一条路由都不注册。
+      ctx.provide('connection', { admit: () => ({ peer: { id: 'peer-demo' } }) } as never)
       ctx.provide('webServer', {
         register: (entry: CapturedRoute) => { routes.push(entry); return () => {} },
       } as never)
@@ -2156,6 +2217,9 @@ describe('图片默认种子（issue #22）', () => {
     context = ctx
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(MemorySettings)
+    // 路由现在要问宿主准入（`ctx.connection.admit`）；缺这个 service 时
+    // `ctx.inject(['webServer', 'connection'])` 不触发，一条路由都不注册。
+    ctx.provide('connection', { admit: () => ({ peer: { id: 'peer-demo' } }) } as never)
     ctx.provide('webServer', {
       register: (entry: CapturedRoute) => { routes.push(entry); return () => {} },
     } as never)
@@ -2289,6 +2353,9 @@ describe('侧边栏面板的 Host 接线（真实路由，不只是 deps）', ()
     context = ctx
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(class extends RowSettings { constructor(c: Context) { super(c, live) } })
+    // 路由现在要问宿主准入（`ctx.connection.admit`）；缺这个 service 时
+    // `ctx.inject(['webServer', 'connection'])` 不触发，一条路由都不注册。
+    ctx.provide('connection', { admit: () => ({ peer: { id: 'peer-demo' } }) } as never)
     ctx.provide('webServer', {
       register: (entry: CapturedRoute) => { routes.push(entry); return () => {} },
     } as never)
@@ -2622,6 +2689,9 @@ describe('issue #33：池的「测试」不吃被勾选裁剪过的目录（真�
     context = ctx
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(MemorySettings)
+    // 路由现在要问宿主准入（`ctx.connection.admit`）；缺这个 service 时
+    // `ctx.inject(['webServer', 'connection'])` 不触发，一条路由都不注册。
+    ctx.provide('connection', { admit: () => ({ peer: { id: 'peer-demo' } }) } as never)
     ctx.provide('webServer', {
       register: (entry: CapturedRoute) => { routes.push(entry); return () => {} },
     } as never)
@@ -2860,6 +2930,9 @@ describe('issue #36：自动签到（真实 apply() + 真实路由）', () => {
     context = ctx
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(MemorySettings)
+    // 路由现在要问宿主准入（`ctx.connection.admit`）；缺这个 service 时
+    // `ctx.inject(['webServer', 'connection'])` 不触发，一条路由都不注册。
+    ctx.provide('connection', { admit: () => ({ peer: { id: 'peer-demo' } }) } as never)
     ctx.provide('webServer', {
       register: (entry: CapturedRoute) => { routes.push(entry); return () => {} },
     } as never)
@@ -3007,6 +3080,9 @@ describe('issue #47: 无凭据的 /campaigns 不是上游 502', () => {
     context = ctx
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(MemorySettings)
+    // 路由现在要问宿主准入（`ctx.connection.admit`）；缺这个 service 时
+    // `ctx.inject(['webServer', 'connection'])` 不触发，一条路由都不注册。
+    ctx.provide('connection', { admit: () => ({ peer: { id: 'peer-demo' } }) } as never)
     ctx.provide('webServer', {
       register: (entry: CapturedRoute) => { routes.push(entry); return () => {} },
     } as never)

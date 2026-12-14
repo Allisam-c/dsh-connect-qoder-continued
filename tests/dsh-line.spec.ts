@@ -68,28 +68,35 @@ function hostAdmitsEngines(version: string): boolean {
  * **自己的** `>=0.3.0-rc.1` 分支：`>=0.2.2-rc.1 <0.3.0-0` 那一支在 0.3.0 元组上
  * 既没有开口也没有预发布比较符，光把上界抬到 `<0.4.0-0` 是不够的。
  */
-const LOWER_BOUND = '>=0.1.7-rc.1'
 /**
- * `engines.dsh` 的范围（逐字与 `package.json` 对齐，见下面那组用例）。
+ * 1.2.0 起下界是 **0.2.0-rc.1**，不再是 0.1.7。
  *
- * 为什么是**两条分支带上下界**，而不是 `>=0.2.2-rc.2` 一支走天下：
- *
- * 1. 下界 `0.2.2-rc.2` 是宿主路由准入层生效的那一版（见
- *    `engines.dsh 的下界就是路由准入生效的那一版`）；低于它的宿主没有准入层，
- *    我们的 `/plugins/...` 路由是**公开**的，不该再声明兼容。
- * 2. 上界必须有：一旦清单里有 `engines.dsh`，`@deepseek-ai/dsh-*` 的 peer 范围
- *    就完全不参与兼容判定（宿主 upgrade-guide 原文 "decides alone and those peers
- *    are ignored"）。peer 里那条 `<0.4.0-0` 从此失效，天花板得在 engines 自己重写。
- * 3. 仍然要**逐元组开分支**：预发布元组规则对这条范围同样成立，0.3.0 线需要
- *    自己的 `>=0.3.0-rc.1`，与 peer 那份是同一个坑。
+ * 为什么可以放弃 0.1.x 而不必把下界抬到 0.2.3：路由的准入门已经从「靠宿主执行
+ * `auth`」换成「插件自己问 `ctx.connection.admit(req)`」，而 `admit` 从 0.1.7-rc.1
+ * 起就在（逐字看过各版产物）。也就是说下界不再由「哪一版宿主才有门」决定，而是由
+ * 「我们实测到哪一版为止」决定——手上只有 0.2.2-rc.5 与 0.3.0-rc.1 两台真机，
+ * 0.1.x 没测过，就把它写在区间外。收窄一条从未验证的线，比放宽一条无法验证的线便宜。
  */
-const ROUTE_ADMISSION_FLOOR_RANGE_BRANCH_0_2 = '>=0.2.2-rc.2 <0.3.0-0'
-const ROUTE_ADMISSION_FLOOR_RANGE_BRANCH_0_3 = '>=0.3.0-rc.1 <0.4.0-0'
+const LOWER_BOUND = '>=0.2.0-rc.1'
+/**
+ * `engines.dsh` 与 peer 范围**同一个字符串**（1.2.0 起）。
+ *
+ * 为什么不再写成 `>=0.2.0-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0` 两支：预发布元组
+ * 规则对 `engines.dsh` 一样成立。`dsh plugin add` 那条路径按 node-semver **标准**
+ * 语义复核，而 `>=0.2.0-rc.1` 只对 `0.2.0` 元组开口——两支写法会把 `0.2.2-rc.5`
+ * （我们的真机基线）在标准语义下判 false，于是「宿主门禁说兼容、装的时候说不兼容」。
+ * 逐元组开分支之后两份范围同形，两套读法在每一个实测宿主上结论一致。
+ *
+ * 仍然要自己写上界：清单里一旦有 `engines.dsh`，peer 就完全不参与兼容判定
+ * （宿主 upgrade-guide 原文 "decides alone and those peers are ignored"），
+ * peer 里那条 `<0.4.0-0` 从此失效，天花板必须在 engines 这一份里重写一遍。
+ */
+const ENGINES_DSH_RANGE = '>=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-rc.1 <0.3.0-0 || >=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0'
 const BRANCH_0_2 = '>=0.2.0-rc.1'
 const UPPER_BOUND = '<0.3.0-0'
 const BRANCH_0_3 = '>=0.3.0-rc.1'
 const CEILING_0_3 = '<0.4.0-0'
-const DECLARED_RANGE = `${LOWER_BOUND} <0.2.0-0 || ${BRANCH_0_2} ${UPPER_BOUND} || >=0.2.1-rc.1 ${UPPER_BOUND} || >=0.2.2-rc.1 ${UPPER_BOUND} || ${BRANCH_0_3} ${CEILING_0_3}`
+const DECLARED_RANGE = `${BRANCH_0_2} ${UPPER_BOUND} || >=0.2.1-rc.1 ${UPPER_BOUND} || >=0.2.2-rc.1 ${UPPER_BOUND} || ${BRANCH_0_3} ${CEILING_0_3}`
 
 /**
  * Pre-releases that have actually been published for DSH packages, split by the
@@ -127,8 +134,6 @@ const DECLARED_RANGE = `${LOWER_BOUND} <0.2.0-0 || ${BRANCH_0_2} ${UPPER_BOUND} 
  * rc.1，插件支持 0.2.1 线就是从 rc.1 开始的，且桌面端从未发布过 0.2.1-alpha。
  */
 const ADMITTED_PRERELEASES = [
-  '0.1.7-rc.1',
-  '0.1.7-rc.2',
   '0.2.0-rc.1',
   '0.2.0-rc.2',
   // 桌面端 0.2.1-rc.1：宿主升级到这一版之后才被发现判 false。
@@ -161,7 +166,11 @@ const ADMITTED_PRERELEASES = [
 
 /** Published, but deliberately outside the declared range. */
 const EXCLUDED_PRERELEASES = [
-  '0.1.7-alpha.1', // older than the lower bound
+  // 0.1.x 整条线自 1.2.0 起主动放弃：准入门在插件里，技术上仍可用（`admit` 从
+  // 0.1.7-rc.1 就在），但没有一台 0.1.x 真机，就不为没跑过的宿主声明兼容。
+  '0.1.7-rc.1',
+  '0.1.7-rc.2',
+  '0.1.7-alpha.1', // older than the (former) lower bound
   '0.1.7-alpha.2',
   '0.2.1-alpha.1', // only ever shipped on the `alpha` dist-tag, and sorts BEFORE 0.2.1-rc.1
   '0.2.1-alpha.2',
@@ -250,10 +259,15 @@ describe('declared DSH host line', () => {
     expect([...devRanges]).toEqual([DECLARED_RANGE])
   })
 
-  it('the lower bound admits the current 0.1.7 line', () => {
-    expect(satisfiesRange('0.1.7-rc.1', declaredRange())).toBe(true)
-    expect(satisfiesRange('0.1.7-rc.2', declaredRange())).toBe(true)
-    expect(satisfiesRange('0.1.7', declaredRange())).toBe(true)
+  it('0.1.x 线自 1.2.0 起判 false —— 主动放弃，不是漏配分支', () => {
+    // 1.1.0 之前这里断言的是「下界放行整条 0.1.7」。改判 false 的理由写在
+    // `LOWER_BOUND` 上方：准入门搬进插件之后，下界不再受「哪版宿主有门」约束，
+    // 只受「我们实测到哪一版」约束。
+    for (const version of ['0.1.7-rc.1', '0.1.7-rc.2', '0.1.7']) {
+      expect(satisfiesRange(version, declaredRange()), version + ' 必须判 false').toBe(false)
+    }
+    // 新的下界：0.2 线第一个 rc 起放行。
+    expect(satisfiesRange('0.2.0-rc.1', declaredRange())).toBe(true)
   })
 
   it('the upper bound really blocks the next line\'s prereleases', () => {
@@ -335,20 +349,28 @@ describe('declared DSH host line', () => {
     // 声明错形状不是「没生效」那么简单：`engines` 非对象或 `engines.dsh` 非字符串
     // 会让清单在兼容性检查里**读不了**，整包被拒（宿主 upgrade-guide
     // `plugin-engines-dsh` 原文）。`enginesDsh()` 本身就是这条断言。
-    expect(enginesDsh()).toBe(`${ROUTE_ADMISSION_FLOOR_RANGE_BRANCH_0_2} || ${ROUTE_ADMISSION_FLOOR_RANGE_BRANCH_0_3}`)
+    expect(enginesDsh()).toBe(ENGINES_DSH_RANGE)
+    // 同形不是巧合，是这条断言要守的东西：两份范围一旦分叉，两套读法就会在
+    // 某个已实测的宿主上给出相反答案。
+    expect(ENGINES_DSH_RANGE).toBe(DECLARED_RANGE)
   })
 
-  it('engines.dsh 的下界就是路由准入生效的那一版', () => {
-    // 下限不是随手写的「更新的数」：0.2.2-rc.2 是宿主把 `webServer.register` 的
-    // 缺省策略定成 `required`、并由 `dsh-client-connection` 挂上
-    // `webserver/authorize` 的那一版（装机 asar 里 `authPolicy` = `auth ?? "required"`，
-    // 另见宿主 upgrade-guide `v0.2.2-rc.2/connection-page-peer`）。低于它的宿主
-    // 没有准入层——我们的路由在那儿是公开的，所以**不该**再声明兼容。
-    for (const version of ['0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.5', '0.2.9-rc.99', '0.3.0-rc.1']) {
+  it('engines.dsh 的下界是「门在插件里也成立」的最低实测线', () => {
+    // 1.1.0 这里写的是「下界 = 宿主准入生效的那一版（0.2.2-rc.2）」，**错了**：
+    // 逐字看各版产物，执行 `auth` 的那套（`authPolicy` + `webserver/authorize`）
+    // 首次出现在 **0.2.3-alpha.1**，整条 0.2.x 的 `register(route)` 只是
+    // `table.set(path, route)`，`auth` 被原样忽略。我当时把「升级指南目录叫
+    // v0.2.2-rc.2」当成了「该版本已生效」的证据——指南按变更归档，不代表发布线。
+    //
+    // 现在门由插件自己问 `ctx.connection.admit(req)`（0.1.7-rc.1 起就有，形状一致），
+    // 所以下界不再受「哪版宿主有门」约束，只受「我们实测到哪一版」约束：
+    // 0.2.0-rc.1 起放行，0.1.x 主动放弃（没有真机）。
+    for (const version of ['0.2.0-rc.1', '0.2.0-rc.2', '0.2.1-rc.5', '0.2.2-rc.1',
+                            '0.2.2-rc.5', '0.2.9-rc.99', '0.3.0-rc.1']) {
       expect(hostAdmitsEngines(version), `engines.dsh must admit ${version}`).toBe(true)
     }
-    for (const version of ['0.2.2-rc.1', '0.2.1-rc.5', '0.1.7-rc.2']) {
-      expect(hostAdmitsEngines(version), `无准入层的宿主必须被拒：${version}`).toBe(false)
+    for (const version of ['0.1.7-rc.1', '0.1.7-rc.2', '0.1.7', '0.1.6-rc.1']) {
+      expect(hostAdmitsEngines(version), `未实测的 0.1.x 必须被拒：${version}`).toBe(false)
     }
   })
 
@@ -360,13 +382,12 @@ describe('declared DSH host line', () => {
     // 少了它，将来某个未测的 0.4.x 会被静默判成「兼容」，正是本仓库反复吃过的那类坑。
     expect(hostAdmitsEngines('0.4.0-rc.1')).toBe(false)
     expect(hostAdmitsEngines('1.0.0-rc.1')).toBe(false)
-    // 与 peer 那份清单对账：准入下界**以下**仍被 peer 放行的宿主，必须有名有姓，
-    // 而不是靠人记——这一批就是「装得上但路由公开暴露」的用户。
+    // 与 peer 那份清单对账。1.1.0 时这里列着一串「装得上但路由公开暴露」的宿主
+    // （peer 下界 0.1.7 而 engines 下界 0.2.2-rc.2）；门搬进插件之后两个下界同形，
+    // 这份名单必须为空——**非空就说明有人把 peer 放宽了却没同步 engines**，
+    // 那正是「商店说兼容、真装上却是公开路由」的那类漂移。
     const belowFloor = ADMITTED_PRERELEASES.filter(v => !hostAdmitsEngines(v))
-    expect(belowFloor).toEqual([
-      '0.1.7-rc.1', '0.1.7-rc.2', '0.2.0-rc.1', '0.2.0-rc.2',
-      '0.2.1-rc.1', '0.2.1-rc.2', '0.2.1-rc.3', '0.2.1-rc.4', '0.2.1-rc.5', '0.2.2-rc.1',
-    ])
+    expect(belowFloor).toEqual([])
   })
 
   it('engines.dsh 与 peer 范围同样受预发布元组规则约束', () => {
@@ -375,7 +396,7 @@ describe('declared DSH host line', () => {
     // 路径按标准语义复核 —— 两种读法都必须在**已实测**的宿主上一致放行，
     // 否则用户会遇到「商店说兼容、装的时候说不兼容」。
     const standard = (v: string): boolean => semver.satisfies(v, enginesDsh())
-    for (const version of ['0.2.2-rc.2', '0.2.2-rc.5', '0.3.0-rc.1', '0.2.2', '0.3.0']) {
+    for (const version of ['0.2.0-rc.1', '0.2.2-rc.2', '0.2.2-rc.5', '0.3.0-rc.1', '0.2.2', '0.3.0']) {
       expect(standard(version), `标准语义也必须放行已测宿主 ${version}`).toBe(true)
       expect(hostAdmitsEngines(version)).toBe(true)
     }
