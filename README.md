@@ -398,7 +398,7 @@ pnpm exec dsh-connect-qoder-continued doctor --json        # 机器可读输出
 > 装不上，是我们没有一台 0.1.x 真机，不愿为没跑过的宿主背书。上界仍必须自己写：peer 里那条
 > `<0.4.0-0` 在 `engines.dsh` 存在时不再兜底。
 >
-> 范围由 `tests/dsh-line.spec.ts` 强制。DSH 至今只发预发布，而 node-semver 只有当范围里*某个*比较符与该版本的 `major.minor.patch` 元组完全一致、且自身也带预发布标签时，才会放行预发布版本。所以每开一条新线就得加一条分支：只写 `>=0.1.7-rc.1 <0.3.0-0` 会**静默排除整条 `0.2.0-rc.*`**（`0.2.0-rc.2` 曾是 `latest`），同理 `>=0.2.0-rc.1` 这一支**不含 `0.2.1-rc.1`**（桌面端 0.2.1-rc.1 已发布）。上界仍须带 `-0`（`<0.3.0` 不挡任何东西）。**这条元组规则对 `engines.dsh` 一样成立**，所以它也是两条分支，不是一条。
+> 范围由 `tests/dsh-line.spec.ts` 强制。DSH 至今只发预发布，而 node-semver 只有当范围里*某个*比较符与该版本的 `major.minor.patch` 元组完全一致、且自身也带预发布标签时，才会放行预发布版本。所以每开一条新线就得加一条分支：只写 `>=0.1.7-rc.1 <0.3.0-0` 会**静默排除整条 `0.2.0-rc.*`**（`0.2.0-rc.2` 曾是 `latest`），同理 `>=0.2.0-rc.1` 这一支**不含 `0.2.1-rc.1`**（桌面端 0.2.1-rc.1 已发布）。上界仍须带 `-0`（`<0.3.0` 不挡任何东西）。**这条元组规则对 `engines.dsh` 一样成立**，所以它也必须逐元组开分支——1.2.0 起两份范围**同一个字符串**（`tests/dsh-line.spec.ts` 断言相等），否则 `dsh plugin add` 那条标准语义的复核会把真机基线 `0.2.2-rc.5` 判成不兼容。
 >
 > **两套语义并存**（上游 1.1.2 实测更正；本分支 1.1.0 补 `engines.dsh` 后仍然成立）：npm / pnpm 安装走 node-semver **标准**语义，新补丁号的 rc（`0.2.2-rc.1` 已于 2026-11-05 补齐分支，下一个待补的是 `0.2.3-rc.1`）**确实**仍需手工追加一条分支 —— `UNGATED_PRERELEASES` 就是这份可见的待办表。但**宿主的插件兼容门禁不是标准语义**：`dsh-app-boot` 用 `semver.satisfies(v, range, { includePrerelease: true })`（本分支 1.1.0 起 `range` 取 `engines.dsh`，此前取 `@deepseek-ai/dsh-*` peer），在这个语义下 `>=0.2.1-rc.1 <0.3.0-0` 一支就覆盖**整条 `0.2.x` 线**（`0.2.2-rc.1`、`0.2.9` 都放行），而 `0.3.0-rc.1` 在补上第五支之前**两侧都判 false**——npm 装不上，宿主门禁也拦。上游 1.1.0/1.1.1 曾断言「没有任何静态范围能覆盖任意 `0.2.x` 预发布」，那句话只对 npm 成立，对宿主门禁不成立，已更正。GA 版本（如 `0.2.1`）对既有分支本来就判 true。
 >
@@ -505,7 +505,7 @@ schemastery（`3.19.0`）还是没换，rc.3 的内容几乎全部来自一个 c
 
 - PAT 只写入本地插件配置（或环境变量），**从不进入任何网络请求**；对外请求一律使用 cosy 会话令牌（jobToken）+ 机器指纹头。
 - 本地 shim 用随机端口的 loopback 服务 + 进程内 secret 鉴权，并校验 Host / Origin / Content-Type，请求体有 64MB 上限。
-- 插件的 10 条 `/plugins/dsh-connect-qoder-continued/…` 路由在**每次请求、进入 handler 之前**先问宿主的准入门 `ctx.connection.admit(req)`（来源围栏 Host / Origin / `Sec-Fetch-Site` + 凭据），被拒就原样答 401 / 403；拿不到判定（宿主没挂 `connection`，或它自己抛错）一律答 **503 而不是放行**。注册时 `ctx.inject(['webServer', 'connection'])`，所以问不到准入的宿主上一条路由都不会挂上去。路由同时仍显式声明 `auth: 'required'`——那是 ≥0.2.3-alpha.1 宿主的第二道门。**判定始终出自宿主，插件不自建第二套身份体系**，只是不再假设宿主会执行 `auth`。
+- 插件的 10 条 `/plugins/dsh-connect-qoder-continued/…` 路由在**每次请求、进入 handler 之前**先问宿主的准入门 `ctx.connection.admit(req)`（来源围栏 Host / Origin / `Sec-Fetch-Site` + 凭据），被拒就原样答 401 / 403；拿不到判定（宿主没挂 `connection`，或它自己抛错）一律答 **503 而不是放行**。注册时 `ctx.inject(['webServer', 'connection'])`，所以问不到准入的宿主上一条路由都不会挂上去。路由同时仍显式声明 `auth: 'required'`：宿主从 **0.2.3-alpha.1** 起才执行它，也就是本版能装上的那批宿主（0.3.0-rc.1+）上的第二道门。**判定始终出自宿主，插件不自建第二套身份体系**，只是不再假设宿主会执行 `auth`。
 - 本插件只读你显式提供的 PAT；**不读取、不修改** Qoder 桌面端的本地登录/凭据文件。
 - 诊断输出（`doctor` / `status` 与卡片探测）均脱敏，不打印任何令牌样式的字符串。
 

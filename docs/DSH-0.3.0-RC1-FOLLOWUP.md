@@ -25,7 +25,7 @@
 | peer 范围覆盖 `0.3.0-rc.1` | 🔴 标准语义判 false —— 第五支 `>=0.3.0-rc.1 <0.4.0-0` 必须补 | **补分支**（已做） |
 | 版本基线测试 `tests/dsh-line.spec.ts` | 🟡 `0.3.0-rc.1` 还躺在排除表里 | **移入放行表**（已做） |
 | 开发依赖树 | 🟡 钉在 0.2.2-rc.5；pi-ai 覆盖曾误取 1.10.0 | **整线升 0.3.0-rc.1、pi-ai 对齐宿主实际的 1.9.0**（已做） |
-| 宿主路由准入（注册表那条安全说明） | 🟡 说明建议的 `connection.requestRejection` **在 0.2.2-rc.2 就被删了**；现行入口是 `webServer.register` 的 `auth` 策略 + 宿主的 `webserver/authorize` 钩子，而缺省已是 `required` | **显式写 `auth: 'required'` + 声明 `engines.dsh` 下界 0.2.2-rc.2**（见 §九） |
+| 宿主路由准入（注册表那条安全说明） | 🟡 1.1.0 那套处置（显式 `auth: 'required'` + `engines.dsh` 下界 0.2.2-rc.2）**依据是错的**：宿主执行 `auth` 从 **0.2.3-alpha.1** 起，整条 0.2.x 忽略该字段；而 `requestRejection` 在 0.2.x 全线可用、`admit` 两线都有 | 见 §十：门搬进插件（`ctx.connection.admit`），下界改 0.2.0-rc.1（1.2.0） |
 
 真机：维护者在 0.3.0-rc.1 桌面端 `link:` 实测通过（§8.4 末）。
 
@@ -295,7 +295,7 @@ function failedResponse(message, response) {
 | `SlotCore is not a constructor` → 12 例转绿 | 座位基数断言跑的是真宿主 bundle，不是手写替身 |
 | usage 两读法（`host-usage-parsing.spec.ts` 5 例） | 1.9.0 原文仍读得出 `cacheRead`；双重计数仍是错的；缺字段仍回到修复前形状 |
 | `每条路由都显式声明 auth: required —— 不靠宿主默认值`（§9.3） | 10 条注册全带 `auth`。写它之前先跑过一次：改代码前 10 个 `undefined` **当场红**，这才算证过缺陷存在 |
-| `engines.dsh` 那组 4 例（`dsh-line.spec.ts`） | 下界=准入生效版（0.2.2-rc.2 放行、rc.1 与 0.2.1 线拒绝）、声明自带上下界（0.4.x/1.0.x 拒绝——这是 `engines.dsh` 接管后唯一的上界来源）、声明形状是宿主读得懂的非空字符串、标准语义与 `includePrerelease` 两套读法在实测宿主上一致 |
+| `engines.dsh` 那组 4 例（`dsh-line.spec.ts`） | 1.2.0 改判：**与 peer 范围同一个字符串**、0.2.0-rc.1 起放行、**0.1.x 全线拒绝**（主动放弃）、上界仍咬住 0.4.x/1.0.x（`engines.dsh` 接管后唯一的上界来源）、声明形状是宿主读得懂的非空字符串、两套读法在实测宿主上一致 |
 
 **变异检验**（证明新用例非空转）：把 `ERROR_MAP['quota-exhausted'].status` 从 `429`
 临时改成 `403`（也就是「照搬上游状态码」那个诱人但错的做法），parity 用例立刻
@@ -316,9 +316,10 @@ function failedResponse(message, response) {
   插件每条失败路径都回一个 ≥400 的响应，`response` 由 pi-ai 带回来。留着夹具里
   的枚举位是为了下次宿主改动时**先看到**。
 - **~~不碰 HTTP 路由的宿主准入层~~**：本条初版写的是「独立于本轮，另开 PR」，实际
-  做在了同一版里（§九）。**没有**接 `connection.requestRejection` /
-  `connection.admit`——前者已被宿主删除，后者是凭据提供方的入口，都不是路由开关。
-  改的是显式 `auth: 'required'` + `engines.dsh` 下界，判据与代价见 §九。
+  做在了同一版里（§九）。§九 当时判「`requestRejection` 已被宿主删除、`admit` 只是
+  凭据提供方入口，所以都不是路由开关，只能显式写 `auth: 'required'` + 抬 `engines.dsh`
+  下界」——**这两句都错**（见 §十）：`requestRejection` 在 0.1.7 → 0.2.2 全线可用且正是
+  路由入口，`admit` 两线都有、形状一致。1.2.0 真的把接了：门在插件里。
 
 ---
 

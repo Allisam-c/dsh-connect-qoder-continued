@@ -2,7 +2,7 @@
 
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## 1.2.0 (2026-12-13)
+## 1.2.0 (2026-12-14)
 
 > **把路由的准入门从「靠宿主执行 `auth`」改成「插件自己问宿主」。** 触发点是
 > `awesome-dsh-plugin` 对本插件注册表条目的复核（PR #22779 被打上 `held: author`）：
@@ -47,7 +47,8 @@
   **一条路由都不注册**（先例 #21781 的口径：宁可路由不存在，答宿主的 404）；
   ② 请求层 `admit` 缺失或抛错 → 答 **503**。理由：「问了宿主没答案」若退化成「照常应答」，
   就等于把披露原本描述的那个状态自己实现了一遍。
-- `auth: 'required'` **保留**，但定位改了：它是 ≥0.2.3-alpha.1 宿主的第二道门，不再是唯一依据。
+- `auth: 'required'` **保留**，但定位改了：宿主从 0.2.3-alpha.1 起才执行它，也就是本版
+  真能装上的那批宿主（0.3.0-rc.1+）上的第二道门，不再是唯一依据。
 - 新增 `@deepseek-ai/dsh-client-connection` 的 peer / dev 声明（此前只字未提，靠
   `webServer` 一条链），并把 `pnpm-workspace.yaml` 的 overrides 一并补上——主树仍钉在
   0.3.0-rc.1，与装机宿主同号（`pnpm add` 曾把它解到 0.3.0-rc.2，会让依赖树混线）。
