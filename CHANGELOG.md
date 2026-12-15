@@ -2,6 +2,64 @@
 
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 1.2.1 (2026-12-15)
+
+> **修复 1.2.0 在 DSH 0.3.0-rc.2 上所有 Web 路由 503（issue #5）**，同时保留 1.2.0
+> 新加的路由准入门，并继续支持 0.2.x。
+
+### 修复：0.3.x 上所有 Web 路由 503 `admission-unavailable`（issue #5）
+
+**现象**：1.2.0 装在 DSH **0.3.0-rc.2** 上，设置页「Qoder（通义灵码）」整块不可用：
+活动区显示 `活动信息暂不可用：admission-unavailable` + `HTTP 503`，账号池 / 添加 PAT /
+选择账号都不渲染（`/usage` 拿到 503，前端 `!response.ok` 直接 `throw`）。
+
+**根因**：cordis 的 `createTraceable` 有一条**子服务改道**规则 —— 通过 service proxy
+读到的带点属性，会被改写成对**调用方 ctx** 的 `'connection.authentication'` 属性访问。
+
+```
+插件 fiber 只 inject ['webServer', 'connection']
+  → ctxWithWeb.connection.admit(req)              （走 proxy，useSite = 插件 fiber）
+  → HostConnectionService.admit() 读 this.authentication
+  → proxy 发现 reflect.props['connection.authentication'] 存在
+  → Reflect.get(插件 ctx, 'connection.authentication')   ← 插件没 inject 过它
+  → cordis 抛：cannot get property "connection.authentication" without inject
+  → admissionStatus() 的 catch 吞成 503；guarded 包住全部 10 条路由
+```
+
+**为什么 1.2.0 的 1547 条测试没拦住**：所有注入测试都用普通对象
+`ctx.provide('connection', { admit: () => ... })` 代替真实 `Service`。普通对象没有
+`symbols.tracker`，`getTraceable` 直接原样返回，**永远走不到 proxy 的改道逻辑**。
+新测试 `tests/route-admission-real-cordis.spec.ts` 改用**真实的 `Service` 子类**模拟
+宿主的 `HostConnectionService`（`this.authentication = ctx['connection.authentication']`），
+走真实的 `ctx.plugin` / `ctx.inject`，无修复时 0.3.x 上 3 条红（3 条含 401/403 门禁
+透传，因为全被吞成 503），0.2.x 两条绿 —— 精确复现 issue #5 的形态。
+
+**修法：条件注入 `connection.authentication`**（`src/index.ts`）。
+
+- 在 `ctx.inject(['webServer', 'connection'])` 回调里先用
+  `ctxWithWeb.reflect.get('connection.authentication', true)` 探测（cordis 提供的不经
+  inject 的只读查法，拿不到返回 `undefined`、不抛）。
+- 存在（**0.2.3-alpha.1 起**）：把路由注册在 `ctxWithWeb.inject(['connection.authentication'], …)`
+  的嵌套 fiber 里，这样 `admit()` 内对 `this.authentication` 的改道读取有 inject 依据。
+- 不存在（**0.2.0-rc.1 ~ 0.2.2-rc.5**，那几版的 `HostConnectionService` 用 `browserAuth`、
+  根本没有 `connection.authentication`）：退回只声明 `connection` 的老路照常注册。
+
+**为什么不照 issue 的建议直接改成 `ctx.inject(['webServer','connection','connection.authentication'])`**：
+cordis 的 `fiber._refresh()` 要求 inject 里**所有**服务都可用才激活回调；无条件加入
+`connection.authentication` 会让 0.2.0-rc.1 ~ 0.2.2-rc.5 上回调永不触发、**一条路由都不注册**，
+比 1.2.0 的 503 更糟。逐版本核对 npm 产物确认：`0.2.3-alpha.1` 起才改为读
+`this.authentication`，0.2.0-rc.1 ~ 0.2.2-rc.5 的构造器只有 `trustedHosts` / `browserAuth` /
+`operator`（或 `owner` / `browserPeer`）。
+
+**门禁不丢**（新测试里逐条钉住）：`ctx.connection.admit(req)` 仍每请求、进 handler 前调用；
+拒绝 401/403 原样转达；`admit` 抛错仍 fail closed 成 503；`auth: 'required'` 保留；
+没有 `connection` service 时仍一条路由不注册。
+
+### 变更：测试
+
+- 新增 `tests/route-admission-real-cordis.spec.ts`（6 条）：0.3.x 与 0.2.x 两种宿主
+  形态各一条通过性断言 + 4 条门禁仍生效断言（401/403 透传、抛错 503、0.2.x 拒绝透传）。
+
 ## 1.2.0 (2026-12-14)
 
 > **把路由的准入门从「靠宿主执行 `auth`」改成「插件自己问宿主」。** 触发点是

@@ -2475,60 +2475,93 @@ function displayModels(region: QoderRegion): readonly QoderModelInfo[] {
   // `QoderWebRouteDeps.admitRequest`）。列进来之后，宿主没有 connection service 时
   // 这个回调根本不跑 —— 一条路由都不注册，比「注册了但每次都 503」更干净，也是
   // 市场评审接受过的 fail-closed 形态。
+  //
+  // ## 为什么还要按条件补注 `connection.authentication`（issue #5，1.2.1）
+  //
+  // 0.3.x 的 `HostConnectionService.admit()` 会读 `this.authentication`，而 cordis 的
+  // `createTraceable` 有一道**子服务改道**规则：通过 service proxy 读到的带点属性，
+  // 会被改写成对**调用方 ctx** 的 `'connection.authentication'` 属性访问。插件 fiber
+  // 若只 inject 了 `connection`，cordis 就抛 `cannot get property
+  // "connection.authentication" without inject` —— 被 `admissionStatus()` 的 catch
+  // 吞成 503，`guarded` 又包住全部 10 条路由，于是设置页整体失效（1.2.0 的事故）。
+  //
+  // 不能无条件把 `connection.authentication` 写进 inject：这个子服务从
+  // **0.2.3-alpha.1** 才存在，`HostConnectionService` 在那之前的写法（0.2.0-rc.1 ~
+  // 0.2.2-rc.5）是 `browserAuth`、根本没有它。cordis 要求 inject 里的服务**全部**
+  // 可用才激活回调，无条件注入会让 0.2.x 上一条路由都不注册。
+  //
+  // 所以先探测（`reflect.get` 是 cordis 给的不经 inject 的只读查法，拿不到返回
+  // `undefined`、不抛），有就注册在声明了它的那个 fiber 里，没有就退回只声明
+  // `connection` 的那条老路。两条路上 `admit` 的调用点都是声明齐备的 fiber 创建的。
   ctx.inject(['webServer', 'connection'], (ctxWithWeb) => {
-    registerQoderWebRoutes(ctxWithWeb, {
-      // 宿主自己的准入判定：来源围栏（Host / Origin / Sec-Fetch-Site）+ 凭据。
-      // 0.2.x 走它的 cookie 校验，0.3.x 走已注册的凭据 provider；两边返回形状一致。
-      admitRequest: req => ctxWithWeb.connection.admit(req),
-      regionEnabled: region => regionEnabled(config, region),
-      regionCreditsShown: region => regionCreditsShown(config, region),
-      regionCampaignsShown: region => regionCampaignsShown(config, region),
-      creditPosition: region => creditPosition(config, region),
-      // GLOBAL，所以不带区域参数。`=== true`（见 `sidebarPanelEnabledOf`），
-      // 不是 `!== false`：这一行占的是所有 bundle 共用的侧边栏座位，缺席必须
-      // 读成「没要」。字段是 volatile，所以读取时先解包。
-      sidebarPanelEnabled: () => sidebarPanelEnabledOf(config),
-      // GLOBAL：与 sidebarPanel 同层，两个区域共用一条节奏（见 schema 注释）。
-      pollMinutes: () => pollMinutesOf(config),
-      lastQuotaExhaustion: region => quotaExhaustionByRegion[region],
-      regionUsable: (region, usable) => {
-        if (!usable) log(`region ${region} is signed out`)
-      },
-      store: accountDeps,
-      credentialSources: sourcesOf,
-      selectedAccountId: region => selectedAccountId(config, region),
-      // 删除账号后清掉指向它的区域选择：凭据没了，这个选择也没意义了。写 `''`
-      // 而不是删键——`''` 就是「自动」，正是 `writeAccountSlot` 在用户选「自动」
-      // 时写的那个值，两条路径落到同一状态。
-      clearSelection: region => { submitRegionSettings(region, { accountId: '' }) },
-      // 卡片读的是**完整目录**（displayModels），不是过滤后的运行时目录。
-      catalogs: {
-        cn: { current: () => [...displayModels('cn')] },
-        global: { current: () => [...displayModels('global')] },
-      },
-      contextBudgets: region => contextBudgetsOf(config, region),
-      thinkingEfforts: region => thinkingEffortsOf(config, region),
-      offModelKeys: region => offModelKeysOf(config, region),
-      imageModelKeys: region => imageModelKeysOf(config, region),
-      imageSelectionSaved: region => imageSelectionSavedOf(config, region),
-      enabledModelKeys: region => enabledModelKeysOf(config, region),
-      discoverModels,
-      refreshModels: refreshRegionForRoute,
-      usage: usageEntryOf,
-      // /usage 路由每次请求先现场刷一次积分再读缓存（对齐 workbuddy）。此前
-      // 缓存只在四个时机被写，聊天扣费后触发器数字永远不变，而面板表格（每
-      // 账号现场读）会变 —— 同一个账号两个数（用户实拍 800 vs 738）。
-      // 走合流版：卡片/composer/面板会几乎同时打到同一区域。
-      refreshUsage: refreshUsageCoalesced,
-      probeModel: probeModelOf,
-      accountCredits: accountCreditsOf,
-      campaigns: campaignsOf,
-      pool: buildPoolDeps(),
-      transfer: transferDeps,
-      accountValidation: accountValidationDeps,
-      settings: settingsDeps,
-      logger: log,
-    })
+    const registerRoutes = (routesCtx: typeof ctxWithWeb): void => {
+      registerQoderWebRoutes(routesCtx, {
+        // 宿主自己的准入判定：来源围栏（Host / Origin / Sec-Fetch-Site）+ 凭据。
+        // 0.2.x 走它的 cookie 校验，0.3.x 走已注册的凭据 provider；两边返回形状一致。
+        admitRequest: req => routesCtx.connection.admit(req),
+        regionEnabled: region => regionEnabled(config, region),
+        regionCreditsShown: region => regionCreditsShown(config, region),
+        regionCampaignsShown: region => regionCampaignsShown(config, region),
+        creditPosition: region => creditPosition(config, region),
+        // GLOBAL，所以不带区域参数。`=== true`（见 `sidebarPanelEnabledOf`），
+        // 不是 `!== false`：这一行占的是所有 bundle 共用的侧边栏座位，缺席必须
+        // 读成「没要」。字段是 volatile，所以读取时先解包。
+        sidebarPanelEnabled: () => sidebarPanelEnabledOf(config),
+        // GLOBAL：与 sidebarPanel 同层，两个区域共用一条节奏（见 schema 注释）。
+        pollMinutes: () => pollMinutesOf(config),
+        lastQuotaExhaustion: region => quotaExhaustionByRegion[region],
+        regionUsable: (region, usable) => {
+          if (!usable) log(`region ${region} is signed out`)
+        },
+        store: accountDeps,
+        credentialSources: sourcesOf,
+        selectedAccountId: region => selectedAccountId(config, region),
+        // 删除账号后清掉指向它的区域选择：凭据没了，这个选择也没意义了。写 `''`
+        // 而不是删键——`''` 就是「自动」，正是 `writeAccountSlot` 在用户选「自动」
+        // 时写的那个值，两条路径落到同一状态。
+        clearSelection: region => { submitRegionSettings(region, { accountId: '' }) },
+        // 卡片读的是**完整目录**（displayModels），不是过滤后的运行时目录。
+        catalogs: {
+          cn: { current: () => [...displayModels('cn')] },
+          global: { current: () => [...displayModels('global')] },
+        },
+        contextBudgets: region => contextBudgetsOf(config, region),
+        thinkingEfforts: region => thinkingEffortsOf(config, region),
+        offModelKeys: region => offModelKeysOf(config, region),
+        imageModelKeys: region => imageModelKeysOf(config, region),
+        imageSelectionSaved: region => imageSelectionSavedOf(config, region),
+        enabledModelKeys: region => enabledModelKeysOf(config, region),
+        discoverModels,
+        refreshModels: refreshRegionForRoute,
+        usage: usageEntryOf,
+        // /usage 路由每次请求先现场刷一次积分再读缓存（对齐 workbuddy）。此前
+        // 缓存只在四个时机被写，聊天扣费后触发器数字永远不变，而面板表格（每
+        // 账号现场读）会变 —— 同一个账号两个数（用户实拍 800 vs 738）。
+        // 走合流版：卡片/composer/面板会几乎同时打到同一区域。
+        refreshUsage: refreshUsageCoalesced,
+        probeModel: probeModelOf,
+        accountCredits: accountCreditsOf,
+        campaigns: campaignsOf,
+        pool: buildPoolDeps(),
+        transfer: transferDeps,
+        accountValidation: accountValidationDeps,
+        settings: settingsDeps,
+        logger: log,
+      })
+    }
+
+    // `connection.authentication` 从 0.2.3-alpha.1 才存在（0.2.0-rc.1 ~ 0.2.2-rc.5
+    // 的 HostConnectionService 用 browserAuth，没有这个子服务）。有它就把路由注册
+    // 在声明了它的嵌套 fiber 里 —— 这样 `admit()` 内 `this.authentication` 的改道
+    // 读取才有 inject 依据；没有就退回只声明 `connection` 的老路。
+    const hasAuthentication = ctxWithWeb.reflect.get('connection.authentication', true) !== undefined
+    if (hasAuthentication) {
+      ctxWithWeb.inject(['connection.authentication'], (ctxWithAuth) => {
+        registerRoutes(ctxWithAuth)
+      })
+    } else {
+      registerRoutes(ctxWithWeb)
+    }
   })
 
   // 0.1.7 在每次设置写入后发 `loader/volatile-update`；借此收敛目录/注册/用量。

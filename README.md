@@ -505,7 +505,7 @@ schemastery（`3.19.0`）还是没换，rc.3 的内容几乎全部来自一个 c
 
 - PAT 只写入本地插件配置（或环境变量），**从不进入任何网络请求**；对外请求一律使用 cosy 会话令牌（jobToken）+ 机器指纹头。
 - 本地 shim 用随机端口的 loopback 服务 + 进程内 secret 鉴权，并校验 Host / Origin / Content-Type，请求体有 64MB 上限。
-- 插件的 10 条 `/plugins/dsh-connect-qoder-continued/…` 路由在**每次请求、进入 handler 之前**先问宿主的准入门 `ctx.connection.admit(req)`（来源围栏 Host / Origin / `Sec-Fetch-Site` + 凭据），被拒就原样答 401 / 403；拿不到判定（宿主没挂 `connection`，或它自己抛错）一律答 **503 而不是放行**。注册时 `ctx.inject(['webServer', 'connection'])`，所以问不到准入的宿主上一条路由都不会挂上去。路由同时仍显式声明 `auth: 'required'`：宿主从 **0.2.3-alpha.1** 起才执行它，也就是本版能装上的那批宿主（0.3.0-rc.1+）上的第二道门。**判定始终出自宿主，插件不自建第二套身份体系**，只是不再假设宿主会执行 `auth`。
+- 插件的 10 条 `/plugins/dsh-connect-qoder-continued/…` 路由在**每次请求、进入 handler 之前**先问宿主的准入门 `ctx.connection.admit(req)`（来源围栏 Host / Origin / `Sec-Fetch-Site` + 凭据），被拒就原样答 401 / 403；拿不到判定（宿主没挂 `connection`，或它自己抛错）一律答 **503 而不是放行**。注册时 `ctx.inject(['webServer', 'connection'])`，所以问不到准入的宿主上一条路由都不会挂上去。**0.2.3-alpha.1 起还要条件补注 `connection.authentication`**（issue #5，1.2.1）：cordis 的 service proxy 会把 `admit()` 内对 `this.authentication` 的读取改道为对**调用方 fiber** 的 `'connection.authentication'` 访问，不声明就会被 cordis 抛错、被 `catch` 吞成 503；而 0.2.0-rc.1 ~ 0.2.2-rc.5 的宿主根本没有这个子服务，所以按 `ctx.reflect.get('connection.authentication', true)` 探测后再决定注入方式，两线都兼容。路由同时仍显式声明 `auth: 'required'`：宿主从 **0.2.3-alpha.1** 起才执行它，也就是本版能装上的那批宿主（0.3.0-rc.1+）上的第二道门。**判定始终出自宿主，插件不自建第二套身份体系**，只是不再假设宿主会执行 `auth`。
 - 本插件只读你显式提供的 PAT；**不读取、不修改** Qoder 桌面端的本地登录/凭据文件。
 - 诊断输出（`doctor` / `status` 与卡片探测）均脱敏，不打印任何令牌样式的字符串。
 
