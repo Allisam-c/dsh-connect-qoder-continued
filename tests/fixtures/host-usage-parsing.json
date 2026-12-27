@@ -9,9 +9,9 @@
   "source": {
     "app": "DeepSeek Harness/resources/app.asar",
     "module": "dsh/node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js",
-    "dshVersion": "0.3.0-rc.1",
-    "piAiVersion": "1.9.0",
-    "asarSha256": "a9d03513bcd6028132cb9e8061715a0ffb42267d027aff42a4a87f4d1b38ced1",
-    "extractedAt": "2026-12-13"
+    "dshVersion": "0.4.0-rc.1",
+    "piAiVersion": "1.11.0",
+    "asarSha256": "b641e38981f3dd26b1bc872d364df14f9958c06f31cde0dd9c8165cdb5108b29",
+    "extractedAt": "2026-12-27"
   },
   "parseChunkUsage": "function parseChunkUsage(\n// OpenRouter adds billing fields to streamed usage at runtime,\n// although the OpenAI SDK does not type those fields.\nrawUsage, model) {\n    const promptTokens = rawUsage.prompt_tokens || 0;\n    const cacheReadTokens = rawUsage.prompt_tokens_details?.cached_tokens ?? rawUsage.prompt_cache_hit_tokens ?? rawUsage.cached_tokens ?? 0;\n    const cacheWriteTokens = rawUsage.prompt_tokens_details?.cache_write_tokens || 0;\n    // Follow documented OpenAI/OpenRouter semantics: cached_tokens is cache-read\n    // tokens (hits). Providers disagree on placement: OpenAI/OpenRouter use\n    // prompt_tokens_details.cached_tokens, DeepSeek uses prompt_cache_hit_tokens,\n    // and Kimi documents top-level usage.cached_tokens on the final usage chunk.\n    // OpenAI does not document or emit cache_write_tokens, but\n    // OpenRouter-compatible providers can include it as a separate write count.\n    // OpenRouter's own provider/tests affirm the separate mapping:\n    // https://github.com/OpenRouterTeam/ai-sdk-provider/pull/409\n    // Do not subtract writes from cached_tokens, otherwise spec-compliant\n    // providers are under-reported. DS4 mirrors this contract too:\n    // https://github.com/antirez/ds4/pull/29\n    const input = Math.max(0, promptTokens - cacheReadTokens - cacheWriteTokens);\n    // OpenAI completion_tokens already includes reasoning_tokens.\n    const outputTokens = rawUsage.completion_tokens || 0;\n    const usage = {\n        input,\n        output: outputTokens,\n        cacheRead: cacheReadTokens,\n        cacheWrite: cacheWriteTokens,\n        reasoning: rawUsage.completion_tokens_details?.reasoning_tokens || rawUsage.reasoning_tokens || 0,\n        totalTokens: input + outputTokens + cacheReadTokens + cacheWriteTokens,\n        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },\n    };\n    calculateCost(model, usage);\n    if (isOpenRouterModel(model)) {\n        applyOpenRouterReportedCost(usage, rawUsage);\n    }\n    return usage;\n}"}

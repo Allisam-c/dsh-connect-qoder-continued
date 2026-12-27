@@ -12,12 +12,15 @@
  * { admit: () => ... })` 这种**普通对象**代替真 Service —— 它没有 `symbols.tracker`，
  * `getTraceable` 直接原样返回，永远走不到 proxy 的改道逻辑。
  *
- * 本文件用**真实的 `Service` 子类**模拟两个宿主版本，走真实的 `ctx.plugin` /
- * `ctx.inject`，任何一条都必须在没有修复时变红：
+ * 本文件用**真实的 `Service` 子类**模拟三类宿主形态，走真实的 `ctx.plugin` /
+ * `ctx.inject`（issue #5 修复前，0.3.x 与 0.4.0 形态上的 503/透传断言变红，0.2.x
+ * 与「抛错仍 503」用例本来就绿）：
+ *   - 0.4.0 HostConnectionService：`this.authentication = ctx['connection:authentication']`
+ *     （DSH 0.4.0-rc.1 产物原文；子服务键为 `connection:authentication`，cordis 4.3.0 起）
  *   - 0.3.x HostConnectionService：`this.authentication = ctx['connection.authentication']`
- *     （0.2.3-alpha.1 起的真实写法）
- *   - 0.2.x HostConnectionService：没有 `connection.authentication` 服务，
- *     `admit()` 直接返回（0.2.0-rc.1 ~ 0.2.2-rc.5 的真实写法）
+ *     （0.2.3-alpha.1 起的点号键写法；cordis 4.3.0 的 P19 会把点号键规范化到冒号键）
+ *   - 0.2.x HostConnectionService：没有 authentication 子服务的结构模型，
+ *     `admit()` 直接返回给定 verdict（真实 0.2.0-rc.1 ~ 0.2.2-rc.5 内部走 `browserAuth`）
  *
  * 同时钉住**门禁不丢**：拒绝（401/403）照原样转达、抛错仍 fail closed 成 503。
  */
@@ -46,6 +49,29 @@ class HostConnectionService extends Service {
   constructor(ctx: Context) {
     super(ctx, 'connection')
     this.authentication = ctx['connection.authentication' as keyof Context] as unknown as ConnectionAuthentication
+  }
+  admit(_request: unknown): { peer: { id: string } } | { rejection: 401 | 403 } {
+    return this.authentication.authenticate()
+  }
+}
+
+/** DSH 0.4.0-rc.1 的 `ConnectionAuthentication`：`super(ctx, 'connection:authentication')`。 */
+class ColonConnectionAuthentication extends Service {
+  constructor(ctx: Context) {
+    super(ctx, 'connection:authentication')
+  }
+  authenticate(): { peer: { id: string } } | { rejection: 401 | 403 } {
+    if (authVerdict === 'throw') throw new Error('auth provider exploded')
+    return authVerdict
+  }
+}
+
+/** DSH 0.4.0-rc.1 的 `HostConnectionService`：构造器逐字为 `ctx['connection:authentication']`。 */
+class ColonHostConnectionService extends Service {
+  readonly authentication: ColonConnectionAuthentication
+  constructor(ctx: Context) {
+    super(ctx, 'connection')
+    this.authentication = ctx['connection:authentication' as keyof Context] as unknown as ColonConnectionAuthentication
   }
   admit(_request: unknown): { peer: { id: string } } | { rejection: 401 | 403 } {
     return this.authentication.authenticate()
@@ -81,7 +107,7 @@ afterEach(async () => {
   authVerdict = { peer: { id: 'peer-real' } }
 })
 
-async function mountHost(shape: '0.3.x' | '0.2.x'): Promise<{ routes: Array<{ path: string, handler: (req: unknown, res: unknown) => unknown }> }> {
+async function mountHost(shape: '0.4.0' | '0.3.x' | '0.2.x'): Promise<{ routes: Array<{ path: string, handler: (req: unknown, res: unknown) => unknown }> }> {
   const routes: Array<{ path: string, handler: (req: unknown, res: unknown) => unknown }> = []
   const ctx = new Context()
   cleanups.push(async () => { await ctx.fiber.dispose() })
@@ -95,7 +121,12 @@ async function mountHost(shape: '0.3.x' | '0.2.x'): Promise<{ routes: Array<{ pa
     name: 'host-client-connection',
     inject: [],
     apply(root: Context) {
-      if (shape === '0.3.x') {
+      if (shape === '0.4.0') {
+        new ColonConnectionAuthentication(root)
+        root.inject(['connection:authentication'], (c) => {
+          new ColonHostConnectionService(c)
+        })
+      } else if (shape === '0.3.x') {
         new ConnectionAuthentication(root)
         root.inject(['connection.authentication'], (c) => {
           new HostConnectionService(c)
@@ -145,6 +176,13 @@ async function callUsage(routes: Array<{ path: string, handler: (req: unknown, r
 }
 
 describe('issue #5：路由准入必须在真实 cordis 服务代理下工作', () => {
+  it('0.4.0（HostConnectionService 读 connection:authentication）：/usage 不返回 503', async () => {
+    const { routes } = await mountHost('0.4.0')
+    expect(routes.length, '0.4.0 上路由一条都没注册（冒号子服务探测失败）').toBeGreaterThan(0)
+    const { status } = await callUsage(routes)
+    expect(status, 'DSH 0.4.0：冒号子服务未声明时路由被吞成 503').not.toBe(503)
+  })
+
   it('0.3.x（HostConnectionService 读 this.authentication）：/usage 不返回 503', async () => {
     const { routes } = await mountHost('0.3.x')
     expect(routes.length, '路由一条都没注册').toBeGreaterThan(0)
@@ -152,7 +190,7 @@ describe('issue #5：路由准入必须在真实 cordis 服务代理下工作', 
     expect(status, 'issue #5：0.3.x 上路由被 admission 的 catch 吞成 503').not.toBe(503)
   })
 
-  it('0.2.x（没有 connection.authentication 服务）：路由照常注册且 /usage 不返回 503', async () => {
+  it('0.2.x（没有 authentication 子服务）：路由照常注册且 /usage 不返回 503', async () => {
     const { routes } = await mountHost('0.2.x')
     expect(routes.length, '0.2.x 上路由一条都没注册（条件注入没兜住）').toBeGreaterThan(0)
     const { status } = await callUsage(routes)
@@ -185,6 +223,19 @@ describe('门禁仍然生效（修 issue #5 不能把门弄丢）', () => {
     const { routes } = await mountHost('0.3.x')
     const { status } = await callUsage(routes)
     expect(status).toBe(503)
+  })
+
+  it('0.4.0：宿主拒绝（401）与（403）照原样转达，不落到 handler', async () => {
+    for (const rejection of [401, 403] as const) {
+      authVerdict = { rejection }
+      const { routes } = await mountHost('0.4.0')
+      expect(routes.length).toBeGreaterThan(0)
+      for (const entry of routes) {
+        const res = fakeRes()
+        await entry.handler({ method: 'GET', url: `${entry.path}?region=cn&detail=fast`, headers: {} }, res.node)
+        expect(res.status(), `路径 ${entry.path} 在 0.4.0 上没被门禁拦住`).toBe(rejection)
+      }
+    }
   })
 
   it('0.2.x：宿主的 admit 拒绝同样照原样转达', async () => {

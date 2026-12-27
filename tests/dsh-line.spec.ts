@@ -89,14 +89,16 @@ const LOWER_BOUND = '>=0.2.0-rc.1'
  *
  * 仍然要自己写上界：清单里一旦有 `engines.dsh`，peer 就完全不参与兼容判定
  * （宿主 upgrade-guide 原文 "decides alone and those peers are ignored"），
- * peer 里那条 `<0.4.0-0` 从此失效，天花板必须在 engines 这一份里重写一遍。
+ * peer 里那条 `<0.5.0-0` 从此失效，天花板必须在 engines 这一份里重写一遍。
  */
-const ENGINES_DSH_RANGE = '>=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-rc.1 <0.3.0-0 || >=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0'
+const ENGINES_DSH_RANGE = '>=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-rc.1 <0.3.0-0 || >=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-rc.1 <0.5.0-0'
 const BRANCH_0_2 = '>=0.2.0-rc.1'
 const UPPER_BOUND = '<0.3.0-0'
 const BRANCH_0_3 = '>=0.3.0-rc.1'
 const CEILING_0_3 = '<0.4.0-0'
-const DECLARED_RANGE = `${BRANCH_0_2} ${UPPER_BOUND} || >=0.2.1-rc.1 ${UPPER_BOUND} || >=0.2.2-rc.1 ${UPPER_BOUND} || ${BRANCH_0_3} ${CEILING_0_3}`
+const BRANCH_0_4 = '>=0.4.0-rc.1'
+const CEILING_0_4 = '<0.5.0-0'
+const DECLARED_RANGE = `${BRANCH_0_2} ${UPPER_BOUND} || >=0.2.1-rc.1 ${UPPER_BOUND} || >=0.2.2-rc.1 ${UPPER_BOUND} || ${BRANCH_0_3} ${CEILING_0_3} || ${BRANCH_0_4} ${CEILING_0_4}`
 
 /**
  * Pre-releases that have actually been published for DSH packages, split by the
@@ -162,6 +164,9 @@ const ADMITTED_PRERELEASES = [
   // 0.3.0 元组：桌面端 0.3.0-rc.1（宿主包发布于 2026-12-12）。与 0.2.1/0.2.2
   // 同一个坑——`>=0.2.2-rc.1` 只对 `0.2.2` 元组开口，所以必须新开第五支。
   '0.3.0-rc.1',
+  // 0.4.0 元组：桌面端 0.4.0-rc.1（2026-12-27 装机实测）。同样必须新开第六支，
+  // 否则标准语义下 `>=0.3.0-rc.1` 只对 `0.3.0` 元组开口，`0.4.0-rc.1` 会被拒。
+  '0.4.0-rc.1',
 ]
 
 /** Published, but deliberately outside the declared range. */
@@ -177,7 +182,7 @@ const EXCLUDED_PRERELEASES = [
 ]
 
 /**
- * 已发布、但**npm 标准语义下尚未开闸**的补丁号 rc。
+ * 已发布（或按同一条元组规则推定的未来，如 `0.4.1-rc.1`）、但**npm 标准语义下尚未开闸**的补丁号 rc。
  *
  * ⚠️ 这份表只对 **npm install** 有意义。宿主的兼容门禁带
  * `{ includePrerelease: true }`，把 `0.2.x` 整条线都放行——所以这些版本**装得上**，
@@ -187,7 +192,7 @@ const EXCLUDED_PRERELEASES = [
  * 漏洞。用**反向**断言（必须判 false）记录，于是哪天有人把范围放宽到能覆盖它们，
  * 这条会红，逼着更新这张表并说明理由。
  */
-const UNGATED_PRERELEASES = ['0.2.3-rc.1', '0.2.9-rc.1']
+const UNGATED_PRERELEASES = ['0.2.3-rc.1', '0.2.9-rc.1', '0.4.1-rc.1']
 
 /** pi-ai is a peer for the SAME reason but a DIFFERENT version line. */
 const PI_AI = '@earendil-works/pi-ai'
@@ -271,10 +276,12 @@ describe('declared DSH host line', () => {
   })
 
   it('the upper bound really blocks the next line\'s prereleases', () => {
-    expect(satisfiesRange('0.4.0-0', declaredRange())).toBe(false)
-    expect(satisfiesRange('0.4.0-rc.1', declaredRange())).toBe(false)
-    expect(satisfiesRange('0.4.0', declaredRange())).toBe(false)
-    // 0.2.x 线继续放行（0.3 线现在也有自己的分支了）。
+    expect(satisfiesRange('0.5.0-0', declaredRange())).toBe(false)
+    expect(satisfiesRange('0.5.0-rc.1', declaredRange())).toBe(false)
+    expect(satisfiesRange('0.5.0', declaredRange())).toBe(false)
+    // 0.4.0-rc.1 本版起放行，0.2.x / 0.3.x 线继续放行。
+    expect(satisfiesRange('0.4.0-rc.1', declaredRange())).toBe(true)
+    expect(satisfiesRange('0.3.0-rc.1', declaredRange())).toBe(true)
     expect(satisfiesRange('0.2.0', declaredRange())).toBe(true)
   })
 
@@ -307,7 +314,8 @@ describe('declared DSH host line', () => {
   })
 
   it('does not silently admit the line above the declared ceiling', () => {
-    expect(satisfiesRange('0.4.0-rc.1', declaredRange())).toBe(false)
+    expect(satisfiesRange('0.5.0-rc.1', declaredRange())).toBe(false)
+    expect(satisfiesRange('0.5.0', declaredRange())).toBe(false)
     expect(satisfiesRange('1.0.0-rc.1', declaredRange())).toBe(false)
   })
 
@@ -335,13 +343,15 @@ describe('declared DSH host line', () => {
     }
   })
 
-  it('host gate: the ceiling still bites on 0.4.x and above', () => {
+  it('host gate: the ceiling still bites on 0.5.x and above', () => {
     const hostAdmits = (v: string): boolean =>
       semver.satisfies(v, declaredRange(), { includePrerelease: true })
     // includePrerelease 放宽的是「预发布标签」，不是「主次版本」。
     expect(hostAdmits('0.3.0-rc.1')).toBe(true)
     expect(hostAdmits('0.3.9-rc.99')).toBe(true)
-    expect(hostAdmits('0.4.0-rc.1')).toBe(false)
+    expect(hostAdmits('0.4.0-rc.1')).toBe(true)
+    expect(hostAdmits('0.4.9-rc.99')).toBe(true)
+    expect(hostAdmits('0.5.0-rc.1')).toBe(false)
     expect(hostAdmits('1.0.0-rc.1')).toBe(false)
   })
 
@@ -366,7 +376,7 @@ describe('declared DSH host line', () => {
     // 所以下界不再受「哪版宿主有门」约束，只受「我们实测到哪一版」约束：
     // 0.2.0-rc.1 起放行，0.1.x 主动放弃（没有真机）。
     for (const version of ['0.2.0-rc.1', '0.2.0-rc.2', '0.2.1-rc.5', '0.2.2-rc.1',
-                            '0.2.2-rc.5', '0.2.9-rc.99', '0.3.0-rc.1']) {
+                            '0.2.2-rc.5', '0.2.9-rc.99', '0.3.0-rc.1', '0.4.0-rc.1']) {
       expect(hostAdmitsEngines(version), `engines.dsh must admit ${version}`).toBe(true)
     }
     for (const version of ['0.1.7-rc.1', '0.1.7-rc.2', '0.1.7', '0.1.6-rc.1']) {
@@ -378,9 +388,9 @@ describe('declared DSH host line', () => {
     // 这是声明 `engines.dsh` 的**代价**，也是最容易漏的一点：只要它存在，
     // `@deepseek-ai/dsh-*` 的 peer 范围就完全不参与判定（宿主 upgrade-guide 原文：
     // "an own engines.dsh range decides alone and those peers are ignored"）。
-    // 于是 peer 里那条 `<0.4.0-0` 的天花板从此失效——除非 engines 自己写一条。
-    // 少了它，将来某个未测的 0.4.x 会被静默判成「兼容」，正是本仓库反复吃过的那类坑。
-    expect(hostAdmitsEngines('0.4.0-rc.1')).toBe(false)
+    // 于是 peer 里那条 `<0.5.0-0` 的天花板从此失效——除非 engines 自己写一条。
+    // 少了它，将来某个未测的 0.5.x 会被静默判成「兼容」，正是本仓库反复吃过的那类坑。
+    expect(hostAdmitsEngines('0.5.0-rc.1')).toBe(false)
     expect(hostAdmitsEngines('1.0.0-rc.1')).toBe(false)
     // 与 peer 那份清单对账。1.1.0 时这里列着一串「装得上但路由公开暴露」的宿主
     // （peer 下界 0.1.7 而 engines 下界 0.2.2-rc.2）；门搬进插件之后两个下界同形，
@@ -396,7 +406,7 @@ describe('declared DSH host line', () => {
     // 路径按标准语义复核 —— 两种读法都必须在**已实测**的宿主上一致放行，
     // 否则用户会遇到「商店说兼容、装的时候说不兼容」。
     const standard = (v: string): boolean => semver.satisfies(v, enginesDsh())
-    for (const version of ['0.2.0-rc.1', '0.2.2-rc.2', '0.2.2-rc.5', '0.3.0-rc.1', '0.2.2', '0.3.0']) {
+    for (const version of ['0.2.0-rc.1', '0.2.2-rc.2', '0.2.2-rc.5', '0.3.0-rc.1', '0.4.0-rc.1', '0.2.2', '0.3.0', '0.4.0']) {
       expect(standard(version), `标准语义也必须放行已测宿主 ${version}`).toBe(true)
       expect(hostAdmitsEngines(version)).toBe(true)
     }

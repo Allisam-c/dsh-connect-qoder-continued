@@ -35,43 +35,45 @@ allowBuilds:
   '@google/genai': false
   protobufjs: false
 
+# 1.2.2（2026-12-27）主树跟进装机宿主 0.4.0-rc.1：cordis `~4.3.0`（实装 4.3.0）、
+# schemastery `~3.21.0`（实装 3.21.0）、pi-ai `^1.11.0`（实装 1.11.0），其余 `dsh-*`
+# 包均为 `0.4.0-rc.1`（逐包核对装机 app.asar 内 package.json）。逐包版本、升级指南
+# 核对与 P19 / `connection:authentication` 取证见 docs/DSH-0.4.0-RC1-FOLLOWUP.md。
 overrides:
-  '@deepseek-ai/cordis': 4.2.0
-  '@deepseek-ai/dsh-atomic-write': 0.3.0-rc.1
-  '@deepseek-ai/dsh-attachment': 0.3.0-rc.1
-  '@deepseek-ai/dsh-client-connection': 0.3.0-rc.1
-  '@deepseek-ai/dsh-client-locale': 0.3.0-rc.1
-  '@deepseek-ai/dsh-client-ui-primitives': 0.3.0-rc.1
-  '@deepseek-ai/dsh-client-ui-renderer': 0.3.0-rc.1
-  '@deepseek-ai/dsh-client-ui-settings': 0.3.0-rc.1
-  '@deepseek-ai/dsh-client-ui-slots': 0.3.0-rc.1
-  '@deepseek-ai/dsh-home-paths': 0.3.0-rc.1
-  '@deepseek-ai/dsh-host-webserver': 0.3.0-rc.1
-  '@deepseek-ai/dsh-llm': 0.3.0-rc.1
-  '@deepseek-ai/dsh-llm-pi-ai': 0.3.0-rc.1
-  '@deepseek-ai/dsh-settings': 0.3.0-rc.1
-  '@deepseek-ai/schemastery': 3.20.0
-  # 1.9.0 而不是 npm 上更新的 1.9.1 / 1.10.0：**装机宿主 asar 里就躺着 1.9.0**
-  # （`@deepseek-ai/dsh-llm-pi-ai@0.3.0-rc.1` 只声明 `^1.9.0`，两个都满足）。
-  # 主树跟宿主跑同一个副本，`tests/fixtures/host-usage-parsing.json` 那段逐字
-  # 提取的 `parseChunkUsage` 才真的是「我们在测的那份代码」——1.10.0 里它已经变了。
-  '@earendil-works/pi-ai': 1.9.0
-  # Transitive peers of the 0.3.0 line (published on the next tag).
+  '@deepseek-ai/cordis': 4.3.0
+  '@deepseek-ai/dsh-atomic-write': 0.4.0-rc.1
+  '@deepseek-ai/dsh-attachment': 0.4.0-rc.1
+  '@deepseek-ai/dsh-client-connection': 0.4.0-rc.1
+  '@deepseek-ai/dsh-client-locale': 0.4.0-rc.1
+  '@deepseek-ai/dsh-client-ui-primitives': 0.4.0-rc.1
+  '@deepseek-ai/dsh-client-ui-renderer': 0.4.0-rc.1
+  '@deepseek-ai/dsh-client-ui-settings': 0.4.0-rc.1
+  '@deepseek-ai/dsh-client-ui-slots': 0.4.0-rc.1
+  '@deepseek-ai/dsh-home-paths': 0.4.0-rc.1
+  '@deepseek-ai/dsh-host-webserver': 0.4.0-rc.1
+  '@deepseek-ai/dsh-llm': 0.4.0-rc.1
+  '@deepseek-ai/dsh-llm-pi-ai': 0.4.0-rc.1
+  '@deepseek-ai/dsh-settings': 0.4.0-rc.1
+  '@deepseek-ai/schemastery': 3.21.0
+  # 与装机宿主 asar 内 pi-ai 精确同号（1.11.0）：分类器 golden 夹具随宿主重提取，
+  # `parseChunkUsage` 在 1.11.0 与 1.9.0 逐字相同（已比对，仅更新夹具来源元数据）。
+  '@earendil-works/pi-ai': 1.11.0
+  # Transitive peers of the 0.4.0 line (all 0.4.0-rc.1 in the installed host asar).
   # `dsh-invariants` 不再需要：它在 0.2.0-rc.2 之后停版，0.2.2 线没有包再引用它。
-  '@deepseek-ai/dsh-brand': 0.3.0-rc.1
-  '@deepseek-ai/dsh-timeout': 0.3.0-rc.1
-  '@deepseek-ai/dsh-fs': 0.3.0-rc.1
-  '@deepseek-ai/dsh-sandbox': 0.3.0-rc.1
-  '@deepseek-ai/dsh-scope': 0.3.0-rc.1
-  '@deepseek-ai/dsh-session': 0.3.0-rc.1
-  '@deepseek-ai/dsh-util-values': 0.3.0-rc.1
-  '@deepseek-ai/dsh-util-crypto': 0.3.0-rc.1
-  '@deepseek-ai/dsh-typert-protocol': 0.3.0-rc.1
-  '@deepseek-ai/dsh-credentials': 0.3.0-rc.1
-  '@deepseek-ai/dsh-authorization': 0.3.0-rc.1
-  '@deepseek-ai/dsh-launch-environment': 0.3.0-rc.1
+  '@deepseek-ai/dsh-brand': 0.4.0-rc.1
+  '@deepseek-ai/dsh-timeout': 0.4.0-rc.1
+  '@deepseek-ai/dsh-fs': 0.4.0-rc.1
+  '@deepseek-ai/dsh-sandbox': 0.4.0-rc.1
+  '@deepseek-ai/dsh-scope': 0.4.0-rc.1
+  '@deepseek-ai/dsh-session': 0.4.0-rc.1
+  '@deepseek-ai/dsh-util-values': 0.4.0-rc.1
+  '@deepseek-ai/dsh-util-crypto': 0.4.0-rc.1
+  '@deepseek-ai/dsh-typert-protocol': 0.4.0-rc.1
+  '@deepseek-ai/dsh-credentials': 0.4.0-rc.1
+  '@deepseek-ai/dsh-authorization': 0.4.0-rc.1
+  '@deepseek-ai/dsh-launch-environment': 0.4.0-rc.1
   # 0.2.2-rc.2 起 `HarnessError` 从 `dsh-llm` 搬进这个包：`dsh-llm` 与
   # `dsh-attachment` 都以**精确版本**声明它为 peer。钉住同一个值，免得将来
   # 某个包说 `^0.2.2` 时被解析成另一个副本 —— 那样 `instanceof HarnessError`
   # 会在两个类之间失效，而失败分类正是靠它。
-  '@deepseek-ai/dsh-error': 0.3.0-rc.1
+  '@deepseek-ai/dsh-error': 0.4.0-rc.1

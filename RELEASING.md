@@ -101,22 +101,22 @@ grep -F "dingminhua/dsh-connect-qoder" README.md README.en.md   # 本分支的�
 
 ```bash
 # 所有 dsh-* peer 必须是同一条范围，且上界带 -0（DSH 至今只发预发布）
-# ⚠️ 1.5.1 起多了 >=0.2.1-rc.1 一支、1.17.6 起又多了 >=0.2.2-rc.1 一支、1.1.0 起多了
-# >=0.3.0-rc.1 一支；1.2.0 起**删掉** >=0.1.7-rc.1 那一支（放弃 0.1.x）。每次增删分支，
-# 下面这条断言都必须跟着改，否则它恒为 0、恒假失败（1.2.0 复核时就抓到它已经恒假）。
+# ⚠️ 1.1.0 起多了 >=0.3.0-rc.1 一支；1.2.0 起**删掉** >=0.1.7-rc.1 那一支（放弃 0.1.x）；
+# 1.2.2 起多了 >=0.4.0-rc.1 <0.5.0-0 一支。每次增删分支，下面这条断言都必须跟着改，
+# 否则它恒为 0、恒假失败（1.2.0 复核时就抓到它已经恒假；本条修掉了多写的一个 `>`）。
 # 1.2.0 起 `engines.dsh` 与这份 peer **同一个字符串**，所以这一条同时核到 engines。
-grep -c '">>=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-rc.1 <0.3.0-0 || >=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0"' package.json
+grep -c '">=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-rc.1 <0.3.0-0 || >=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-rc.1 <0.5.0-0"' package.json
 
-# 宿主线是否已经前进？有 0.3.x 的 tag 就说明该复核上界了
-git -C ../deepseek-harness tag -l 'dsh-v0.3.*'
+# 宿主线是否已经前进？有 0.5.x 的 tag 就说明该复核上界了
+git -C ../deepseek-harness tag -l 'dsh-v0.5.*'
 ```
 
 核对清单：
 
 - [ ] `package.json` 里全部 `dsh-*` peer 范围完全一致（`tests/dsh-line.spec.ts` 会强制这一点）
 - [ ] **下界之后的每一条宿主线都要有自己的预发布分支**：node-semver 只有当范围里*某个*比较符与该版本的 `major.minor.patch` 元组完全一致、且自身带预发布标签时，才放行预发布版本。只写 `>=0.1.7-rc.1 <0.3.0-0` 会静默排除整条 `0.2.0-rc.*`——而那正是 `@deepseek-ai/dsh` 当前的 `latest`，用户侧报 `ERESOLVE`。宿主开新线时**同时补一条分支**（`tests/dsh-line.spec.ts` 会挡）
-- [ ] 上界仍是 `<0.3.0-0`；若 DSH 已进入 0.3.x 线，先在真机或 tag 上复核再决定是否放宽，**不要只改数字**
-- [ ] 上界带 `-0` 后缀（写成 `<0.3.0` 等于不挡：DSH 至今全部 tag 都是预发布，围栏会静默失效）
+- [ ] 当前声明上界是 `<0.5.0-0`；若 DSH 已进入下一条预发布线，先在真机或 tag 上复核再决定是否放宽，**不要只改数字**
+- [ ] 上界带 `-0` 后缀（写成 `<0.5.0` 等于不挡：DSH 至今全部 tag 都是预发布，围栏会静默失效）
 - [ ] 两条 README 的「受支持的宿主范围」表与 `package.json` 三者一致
 - [ ] 若本次放宽了上界，已在 `CHANGELOG.md` 说明**依据**（哪些包、如何复核），而不是只写「支持新版本」
 
@@ -189,7 +189,7 @@ npm publish
 
 **本分支的 DSH 内标识与包名同名**：`cordis.patch.yml` 的 entry `id`、设置命名空间、`/plugins/dsh-connect-qoder-continued/…` 路由与 CLI 程序名**全都是 `dsh-connect-qoder-continued`**。这与上游不同（上游是 scope 包名 + 无 scope entry id）——**代价是上游老配置不会自动继承**，好处是**两版可以并存安装**。
 
-**打包内容**：`package.json` 的 `files` 字段限定只发布 `lib/`、`icons/`、`docs/assets/`、`docs/PAT.md`、`docs/PRIVACY.md`、`docs/DESIGN.md`、`docs/PROMO_BADGE.md`、`docs/DSH-0.2.1-RC1-FOLLOWUP.md`、`docs/DSH-0.2.2-RC1-FOLLOWUP.md`、`docs/DSH-0.2.2-RC2-FOLLOWUP.md`、`docs/DSH-0.2.2-RC3-FOLLOWUP.md`、`docs/DSH-0.2.2-RC5-FOLLOWUP.md`、`screenshots.json`、`cordis.patch.yml`、README 双语、`CHANGELOG.md`、`THIRD_PARTY_NOTICES.md`、`LICENSE`。`tests/`、`scripts/`、`docs/audit/` 与 `node_modules/` 不会进入发布包——`npm pack --dry-run` 的输出里若出现它们（或任何 `pt-` 样式的字符串），先修再发。
+**打包内容**：`package.json` 的 `files` 字段限定只发布 `lib/`、`icons/`、`docs/assets/`、`docs/PAT.md`、`docs/PRIVACY.md`、`docs/DESIGN.md`、`docs/PROMO_BADGE.md`、`docs/DSH-0.2.1-RC1-FOLLOWUP.md`、`docs/DSH-0.2.2-RC1-FOLLOWUP.md`、`docs/DSH-0.2.2-RC2-FOLLOWUP.md`、`docs/DSH-0.2.2-RC3-FOLLOWUP.md`、`docs/DSH-0.2.2-RC5-FOLLOWUP.md`、`docs/DSH-0.3.0-RC1-FOLLOWUP.md`、`docs/DSH-0.4.0-RC1-FOLLOWUP.md`、`screenshots.json`、`cordis.patch.yml`、README 双语、`CHANGELOG.md`、`THIRD_PARTY_NOTICES.md`、`LICENSE`。`tests/`、`scripts/`、`docs/audit/` 与 `node_modules/` 不会进入发布包——`npm pack --dry-run` 的输出里若出现它们（或任何 `pt-` 样式的字符串），先修再发。
 
 > **README 里相对链接到的 `docs/` 文件必须在这份清单里**：README 在 npm 页面上是正文，相对链接指向包内路径，清单漏一项就是一个 404（`docs/PROMO_BADGE.md` 首次加进来时就漏过一次）。改 `files` 时对照 README 双语里的 `](docs/…)` 全量核一遍。
 
