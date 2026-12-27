@@ -2,6 +2,60 @@
 
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 1.2.2 (2026-12-28)
+
+> **适配 DSH 0.4.0-rc.1**：补上宿主范围第六支（上界升到 `<0.5.0-0`），并把路由准入门所需的
+> authentication 子服务声明迁到 0.4.0 的 `connection:authentication` 键，同时保留 0.2.x / 0.3.x 兼容。
+
+### 修复：0.4.0-rc.1 上插件被「与当前 DSH 不兼容」拒绝加载
+
+**现象**：桌面端升级到 DSH **0.4.0-rc.1** 后，插件卡片显示与当前 DSH 不兼容，插件不加载。
+1.2.1 的 `engines.dsh` 与 `dsh-*` peer 上界为 `<0.4.0-0`，宿主门禁（`dsh-app-boot` 以
+`includePrerelease: true` 读 `engines.dsh`）据此拒绝 0.4.0-rc.1。
+
+**范围**：`engines.dsh` 与全部 `@deepseek-ai/dsh-*` 的 peer / dev（同一字符串）改为：
+
+```
+>=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-rc.1 <0.3.0-0 || >=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-rc.1 <0.5.0-0
+```
+
+- 下界保持 `>=0.2.0-rc.1`（0.1.x 仍不支持）；上界取与 `dsh-connect-workbuddy`（5.43.8）相同的
+  `<0.5.0-0`（带 `-0` 才挡得住 `0.5.0-rc.1`；写 `<0.5.0` 会静默放行整条 0.5 预发布线）。
+- 仍写逐元组分支而不是 workbuddy 那种单支 `>=0.1.7-rc.1 <0.5.0-0`：单支在 node-semver **标准**
+  语义下并不放行 `0.4.0-rc.1`（预发布元组规则），workbuddy 能跑是依赖宿主门禁的
+  `includePrerelease` 与 profile pnpm 的 `autoInstallPeers: false`。本仓库继续保证两套语义一致。
+
+### 适配：`cordis-associate-colon`（`connection.authentication` → `connection:authentication`）
+
+依据装机 `app.asar` 内的升级指南 `upgrade-guide/v0.4.0-alpha.1/cordis-associate-colon` 与产物核对：
+
+- DSH 0.4.0-rc.1 内嵌 cordis **4.3.0**；`ConnectionAuthentication` 注册为 `connection:authentication`，
+  `HostConnectionService` 构造器改为 `this.authentication = ctx['connection:authentication']`。
+- 4.3.0 带 P19 过渡兼容（`normalizeServiceName` 把 `.` 键规范化为 `:`），因此 1.2.1 的点号写法在
+  0.4.0 上暂时仍不会触发 1.2.0 那类 503——但指南明确 P19 会在后续破坏性发布移除。
+- 因此条件注入改为**先探 `connection:authentication`**（存在则嵌套 `inject(['connection:authentication'])`），
+  再探 `connection.authentication`（0.2.3-alpha.1 ~ 0.3.x 无 P19 的运行时），都没有则退回只 inject
+  `connection`（0.2.0-rc.1 ~ 0.2.2-rc.5）。门禁五项行为一条不丢。
+
+### 主树底座与宿主夹具
+
+- `pnpm-workspace.yaml` overrides 与主树 `devDependencies` 对齐装机 `0.4.0-rc.1`：cordis **4.3.0**、
+  schemastery **3.21.0**、pi-ai **1.11.0**（peer `>=1.0.0 <2.0.0` 已覆盖），其余 `dsh-*` 包均 `0.4.0-rc.1`
+  （逐包核对装机 asar：384 个 `@deepseek-ai/dsh*` 全为 `0.4.0-rc.1`）。
+- `classifyPiAiError` 重提取：新增 `schema_enforcement_failed`（无 HTTP status 时）→ `SERVER` 一条；
+  7 档失败 × 两种读法映射不变。`parseChunkUsage` 在 pi-ai 1.11.0 与 1.9.0 **逐字相同**。
+- 其余升级指南核对（`v0.3.0-rc.2` 到 `v0.4.0-alpha.3` 共 6 目录 57 项）：`std:timer`、`cordis-event-options`、
+  `llm-type-map-declarations`、`transcript-width-variables` 等本插件均未触及，依据见
+  [`docs/DSH-0.4.0-RC1-FOLLOWUP.md`](docs/DSH-0.4.0-RC1-FOLLOWUP.md)。
+
+### 测试
+
+- `tests/dsh-line.spec.ts`：先改预期确认 **9 红**，改 `package.json` 后转绿；新增 `0.4.0-rc.1` 双语义放行、
+  `0.5.0-rc.1` / `0.5.0` 拦截、`0.4.1-rc.1` 进 `UNGATED_PRERELEASES`。
+- `tests/route-admission-real-cordis.spec.ts`：补 0.4.0 冒号子服务模型（`/usage` 非 503 + 401/403 全路由拦截），
+  共 8 条；同时修正测试头两处不准确注释。全量 **1555 通过 / 18 跳过**，隐私护栏 **27/27**，typecheck 双树 0 错误。
+- **真机验证**：维护者在本机桌面端 **DSH 0.4.0-rc.1** 上以 link 装载本版并重启：插件卡片正常显示（不再提示与当前 DSH 不兼容），设置页与功能验证正常。
+
 ## 1.2.1 (2026-12-15)
 
 > **修复 1.2.0 在 DSH 0.3.0-rc.2 上所有 Web 路由 503（issue #5）**，同时保留 1.2.0

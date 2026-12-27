@@ -2479,20 +2479,30 @@ function displayModels(region: QoderRegion): readonly QoderModelInfo[] {
   // ## 为什么还要按条件补注 `connection.authentication`（issue #5，1.2.1）
   //
   // 0.3.x 的 `HostConnectionService.admit()` 会读 `this.authentication`，而 cordis 的
-  // `createTraceable` 有一道**子服务改道**规则：通过 service proxy 读到的带点属性，
-  // 会被改写成对**调用方 ctx** 的 `'connection.authentication'` 属性访问。插件 fiber
-  // 若只 inject 了 `connection`，cordis 就抛 `cannot get property
-  // "connection.authentication" without inject` —— 被 `admissionStatus()` 的 catch
-  // 吞成 503，`guarded` 又包住全部 10 条路由，于是设置页整体失效（1.2.0 的事故）。
+  // `createTraceable` 有一道**子服务改道**规则：通过 service proxy 读到的子服务属性，
+  // 会被改写成对**调用方 ctx** 的关联服务键访问。插件 fiber 若只 inject 了
+  // `connection`，cordis 就抛 `cannot get property ... without inject` —— 被
+  // `admissionStatus()` 的 catch 吞成 503，`guarded` 又包住全部 10 条路由，
+  // 于是设置页整体失效（1.2.0 的事故）。
   //
-  // 不能无条件把 `connection.authentication` 写进 inject：这个子服务从
-  // **0.2.3-alpha.1** 才存在，`HostConnectionService` 在那之前的写法（0.2.0-rc.1 ~
-  // 0.2.2-rc.5）是 `browserAuth`、根本没有它。cordis 要求 inject 里的服务**全部**
-  // 可用才激活回调，无条件注入会让 0.2.x 上一条路由都不注册。
+  // 不能无条件把该子服务写进 inject：它在 0.2.0-rc.1 ~ 0.2.2-rc.5 不存在（那几版
+  // 用 `browserAuth`）。cordis 要求 inject 里的服务**全部**可用才激活回调，
+  // 无条件注入会让那批 0.2.x 上一条路由都不注册。
   //
   // 所以先探测（`reflect.get` 是 cordis 给的不经 inject 的只读查法，拿不到返回
   // `undefined`、不抛），有就注册在声明了它的那个 fiber 里，没有就退回只声明
   // `connection` 的那条老路。两条路上 `admit` 的调用点都是声明齐备的 fiber 创建的。
+  //
+  // 键名在 0.4.0 变过（1.2.2 适配，upgrade-guide v0.4.0-alpha.1/cordis-associate-colon）：
+  // - cordis 4.3.0（DSH 0.4.0-rc.1）起关联服务键用冒号：`connection:authentication`，
+  //   `HostConnectionService` 构造器逐字为 `this.authentication = ctx['connection:authentication']`。
+  //   运行时虽有 P19 把旧 `.` 键名静默规范化为 `:`（`provide` / `inject` / `reflect.get` /
+  //   `locate` 都过 `normalizeServiceName`），但指南明写 P19 会在后续破坏性发布移除。
+  // - 0.2.3-alpha.1 ~ 0.3.x（cordis ≤4.2.x）只做字面点号键 `connection.authentication`：
+  //   在 4.2.0 上 `reflect.get('connection:authentication')` 查不到（`_getImpl` 直接按
+  //   字符串查 `isolate` 表、不做规范化），于是落到点号分支。
+  // - 因此「先探冒号键、再探点号键、都没有走老路」不依赖 DSH 版本号判断，在 4.2.0
+  //   与 4.3.0（含 P19 移除后）都能选对分支。
   ctx.inject(['webServer', 'connection'], (ctxWithWeb) => {
     const registerRoutes = (routesCtx: typeof ctxWithWeb): void => {
       registerQoderWebRoutes(routesCtx, {
@@ -2550,12 +2560,14 @@ function displayModels(region: QoderRegion): readonly QoderModelInfo[] {
       })
     }
 
-    // `connection.authentication` 从 0.2.3-alpha.1 才存在（0.2.0-rc.1 ~ 0.2.2-rc.5
-    // 的 HostConnectionService 用 browserAuth，没有这个子服务）。有它就把路由注册
-    // 在声明了它的嵌套 fiber 里 —— 这样 `admit()` 内 `this.authentication` 的改道
-    // 读取才有 inject 依据；没有就退回只声明 `connection` 的老路。
-    const hasAuthentication = ctxWithWeb.reflect.get('connection.authentication', true) !== undefined
-    if (hasAuthentication) {
+    // 子服务键：0.4.0 起是 `connection:authentication`，0.2.3-alpha.1 ~ 0.3.x 是
+    // `connection.authentication`（0.2.0~0.2.2 两者都没有，走最后的 else）。
+    // 冒号分支在 4.3.0 下也是冒号键，不依赖 P19 对 `.` 的兼容规范化。
+    if (ctxWithWeb.reflect.get('connection:authentication', true) !== undefined) {
+      ctxWithWeb.inject(['connection:authentication'], (ctxWithAuth) => {
+        registerRoutes(ctxWithAuth)
+      })
+    } else if (ctxWithWeb.reflect.get('connection.authentication', true) !== undefined) {
       ctxWithWeb.inject(['connection.authentication'], (ctxWithAuth) => {
         registerRoutes(ctxWithAuth)
       })

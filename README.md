@@ -379,8 +379,8 @@ pnpm exec dsh-connect-qoder-continued doctor --json        # 机器可读输出
 
 | 宿主 | 声明 |
 | --- | --- |
-| DSH（**`engines.dsh`**，决定宿主门禁） | `>=0.2.0-rc.1 <0.3.0-0 \|\| >=0.2.1-rc.1 <0.3.0-0 \|\| >=0.2.2-rc.1 <0.3.0-0 \|\| >=0.3.0-rc.1 <0.4.0-0` |
-| DSH（`@deepseek-ai/*` peer，仅供包管理器解析） | `>=0.2.0-rc.1 <0.3.0-0 \|\| >=0.2.1-rc.1 <0.3.0-0 \|\| >=0.2.2-rc.1 <0.3.0-0 \|\| >=0.3.0-rc.1 <0.4.0-0`（与 `engines.dsh` 同形） |
+| DSH（**`engines.dsh`**，决定宿主门禁） | `>=0.2.0-rc.1 <0.3.0-0 \|\| >=0.2.1-rc.1 <0.3.0-0 \|\| >=0.2.2-rc.1 <0.3.0-0 \|\| >=0.3.0-rc.1 <0.4.0-0 \|\| >=0.4.0-rc.1 <0.5.0-0` |
+| DSH（`@deepseek-ai/*` peer，仅供包管理器解析） | `>=0.2.0-rc.1 <0.3.0-0 \|\| >=0.2.1-rc.1 <0.3.0-0 \|\| >=0.2.2-rc.1 <0.3.0-0 \|\| >=0.3.0-rc.1 <0.4.0-0 \|\| >=0.4.0-rc.1 <0.5.0-0`（与 `engines.dsh` 同形） |
 | `@earendil-works/pi-ai` | `>=0.85.0 <0.88.0 \|\| >=1.0.0 <2.0.0` |
 | Node.js | `^22.19.0 \|\| >=24.0.0` |
 
@@ -396,7 +396,8 @@ pnpm exec dsh-connect-qoder-continued doctor --json        # 机器可读输出
 > ③ 同形是必要的：`dsh plugin add` 按标准语义复核，而 `>=0.2.0-rc.1` 只对 `0.2.0` 元组开口，
 > 写成两支会把真机基线 `0.2.2-rc.5` 判成不兼容。**0.1.x 自本版起不再声明兼容**——不是它
 > 装不上，是我们没有一台 0.1.x 真机，不愿为没跑过的宿主背书。上界仍必须自己写：peer 里那条
-> `<0.4.0-0` 在 `engines.dsh` 存在时不再兜底。
+> `<0.5.0-0`（1.2.2 起）在 `engines.dsh` 存在时不再兜底。**1.2.2 补第六支 `>=0.4.0-rc.1 <0.5.0-0`**
+> 以支持 DSH 0.4.0-rc.1，上界与 workbuddy 的 `<0.5.0-0` 同值。
 >
 > 范围由 `tests/dsh-line.spec.ts` 强制。DSH 至今只发预发布，而 node-semver 只有当范围里*某个*比较符与该版本的 `major.minor.patch` 元组完全一致、且自身也带预发布标签时，才会放行预发布版本。所以每开一条新线就得加一条分支：只写 `>=0.1.7-rc.1 <0.3.0-0` 会**静默排除整条 `0.2.0-rc.*`**（`0.2.0-rc.2` 曾是 `latest`），同理 `>=0.2.0-rc.1` 这一支**不含 `0.2.1-rc.1`**（桌面端 0.2.1-rc.1 已发布）。上界仍须带 `-0`（`<0.3.0` 不挡任何东西）。**这条元组规则对 `engines.dsh` 一样成立**，所以它也必须逐元组开分支——1.2.0 起两份范围**同一个字符串**（`tests/dsh-line.spec.ts` 断言相等），否则 `dsh plugin add` 那条标准语义的复核会把真机基线 `0.2.2-rc.5` 判成不兼容。
 >
@@ -477,7 +478,24 @@ schemastery（`3.19.0`）还是没换，rc.3 的内容几乎全部来自一个 c
 > 逐包 diff（329 个钉在 rc.5 的包、约 20 个有实质变化但都不在插件面上）与逐条排除清单见
 > [`docs/DSH-0.2.2-RC5-FOLLOWUP.md`](docs/DSH-0.2.2-RC5-FOLLOWUP.md)。
 
-### 当前宿主：0.3.0-rc.1（2026-12-13 实测）
+### 当前宿主：0.4.0-rc.1（2026-12-28 实测）
+
+宿主升到 `0.4.0-rc.1`（`app.asar` 内 **384** 个 `@deepseek-ai/dsh*` 全部为该版本）；底座变为
+cordis **4.3.0**、schemastery **3.21.0**、pi-ai **1.11.0**。`v0.3.0-rc.2` 到 `v0.4.0-alpha.3`
+共 6 个指南目录、57 个条目里，真正触及本插件的是 `cordis-associate-colon`：
+
+| 检查项 | 结论 |
+| --- | --- |
+| `engines.dsh` 上界 | 🔴 `<0.4.0-0` 直接拒装 0.4.0-rc.1（卡片显示「与当前 DSH 不兼容」）。补第六支 `>=0.4.0-rc.1 <0.5.0-0`，与 `dsh-*` peer/dev 同字符串；不用单支 `<0.5.0-0` 是为了同时过标准 node-semver（npm/pnpm）与宿主 `includePrerelease` 两套读法 |
+| `cordis-associate-colon` | 🟡 关联子服务键改用 `:`：`connection.authentication` → `connection:authentication`（`HostConnectionService` 构造器逐字 `ctx['connection:authentication']`）。4.3.0 虽有 P19 把 `.` 规范化为 `:`（所以 1.2.1 代码在 0.4.0 上靠 P19 不会 503，只是被版本门禁挡住），但 P19 是过渡方案。1.2.2 改为**先探 `connection:authentication`、再探 `connection.authentication`、都没有走老路**的三分支条件注入 |
+| `classifyPiAiError`（pi-ai 1.11.0） | 🟡 新增 `schema_enforcement_failed`（`status === undefined` 时）→ `SERVER` 一行；重提取夹具后 7 档映射不变，golden 自检（指向装机 asar）通过 |
+| `parseChunkUsage`（pi-ai 1.11.0） | 🟢 函数体与 1.9.0 逐字相同，仅更新夹具来源元数据 |
+| 其余指南条目 | 双树 `tsc` 0 错误；`std:timer`、`cordis-event-options`、`llm-type-map-declarations`、`transcript-width-variables` 等经 grep 与类型检查确认未触及（逐组排除依据见下链接） |
+
+> 取证、逐版本产物行号与 P19 边界说明见
+> [`docs/DSH-0.4.0-RC1-FOLLOWUP.md`](docs/DSH-0.4.0-RC1-FOLLOWUP.md)。
+
+### 历史宿主：0.3.0-rc.1（2026-12-13 实测）
 
 宿主升到 `0.3.0-rc.1`（`app.asar` 内 382 个 `@deepseek-ai/dsh*` 全部为该版本）。
 **这一轮不是「只升依赖树」，而是换线**：cordis 4.1.0 → **4.2.0**、schemastery
@@ -505,7 +523,7 @@ schemastery（`3.19.0`）还是没换，rc.3 的内容几乎全部来自一个 c
 
 - PAT 只写入本地插件配置（或环境变量），**从不进入任何网络请求**；对外请求一律使用 cosy 会话令牌（jobToken）+ 机器指纹头。
 - 本地 shim 用随机端口的 loopback 服务 + 进程内 secret 鉴权，并校验 Host / Origin / Content-Type，请求体有 64MB 上限。
-- 插件的 10 条 `/plugins/dsh-connect-qoder-continued/…` 路由在**每次请求、进入 handler 之前**先问宿主的准入门 `ctx.connection.admit(req)`（来源围栏 Host / Origin / `Sec-Fetch-Site` + 凭据），被拒就原样答 401 / 403；拿不到判定（宿主没挂 `connection`，或它自己抛错）一律答 **503 而不是放行**。注册时 `ctx.inject(['webServer', 'connection'])`，所以问不到准入的宿主上一条路由都不会挂上去。**0.2.3-alpha.1 起还要条件补注 `connection.authentication`**（issue #5，1.2.1）：cordis 的 service proxy 会把 `admit()` 内对 `this.authentication` 的读取改道为对**调用方 fiber** 的 `'connection.authentication'` 访问，不声明就会被 cordis 抛错、被 `catch` 吞成 503；而 0.2.0-rc.1 ~ 0.2.2-rc.5 的宿主根本没有这个子服务，所以按 `ctx.reflect.get('connection.authentication', true)` 探测后再决定注入方式，两线都兼容。路由同时仍显式声明 `auth: 'required'`：宿主从 **0.2.3-alpha.1** 起才执行它，也就是本版能装上的那批宿主（0.3.0-rc.1+）上的第二道门。**判定始终出自宿主，插件不自建第二套身份体系**，只是不再假设宿主会执行 `auth`。
+- 插件的 10 条 `/plugins/dsh-connect-qoder-continued/…` 路由在**每次请求、进入 handler 之前**先问宿主的准入门 `ctx.connection.admit(req)`（来源围栏 Host / Origin / `Sec-Fetch-Site` + 凭据），被拒就原样答 401 / 403；拿不到判定（宿主没挂 `connection`，或它自己抛错）一律答 **503 而不是放行**。注册时 `ctx.inject(['webServer', 'connection'])`，所以问不到准入的宿主上一条路由都不会挂上去。**0.2.3-alpha.1 起还要条件补注 authentication 子服务**（issue #5，1.2.1；1.2.2 适配 0.4.0 键名）：cordis 的 service proxy 会把 `admit()` 内对 `this.authentication` 的读取改道为对**调用方 fiber** 的关联子服务访问，不声明就会被 cordis 抛错、被 `catch` 吞成 503；子服务键在 0.4.0 起为 `connection:authentication`、在 0.2.3-alpha.1 ~ 0.3.x 为 `connection.authentication`，而 0.2.0-rc.1 ~ 0.2.2-rc.5 没有这个子服务，所以先 `ctx.reflect.get('connection:authentication', true)` 再 `ctx.reflect.get('connection.authentication', true)` 探测后选择注入方式，各线兼容且不依赖 4.3.0 的 P19 兼容层。路由同时仍显式声明 `auth: 'required'`：宿主从 **0.2.3-alpha.1** 起才执行它，是该线宿主上的第二道门。**判定始终出自宿主，插件不自建第二套身份体系**，只是不再假设宿主会执行 `auth`。
 - 本插件只读你显式提供的 PAT；**不读取、不修改** Qoder 桌面端的本地登录/凭据文件。
 - 诊断输出（`doctor` / `status` 与卡片探测）均脱敏，不打印任何令牌样式的字符串。
 

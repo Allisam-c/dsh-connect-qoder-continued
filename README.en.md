@@ -388,14 +388,14 @@ pnpm exec dsh-connect-qoder-continued doctor --json        # machine-readable ou
 
 | Host | Declaration |
 | --- | --- |
-| DSH (**`engines.dsh`** — this is what the host gate reads) | `>=0.2.0-rc.1 <0.3.0-0 \|\| >=0.2.1-rc.1 <0.3.0-0 \|\| >=0.2.2-rc.1 <0.3.0-0 \|\| >=0.3.0-rc.1 <0.4.0-0` |
-| DSH (`@deepseek-ai/*` peer, for package-manager resolution only) | `>=0.2.0-rc.1 <0.3.0-0 \|\| >=0.2.1-rc.1 <0.3.0-0 \|\| >=0.2.2-rc.1 <0.3.0-0 \|\| >=0.3.0-rc.1 <0.4.0-0` (identical to `engines.dsh`) |
+| DSH (**`engines.dsh`** — this is what the host gate reads) | `>=0.2.0-rc.1 <0.3.0-0 \|\| >=0.2.1-rc.1 <0.3.0-0 \|\| >=0.2.2-rc.1 <0.3.0-0 \|\| >=0.3.0-rc.1 <0.4.0-0 \|\| >=0.4.0-rc.1 <0.5.0-0` |
+| DSH (`@deepseek-ai/*` peer, for package-manager resolution only) | `>=0.2.0-rc.1 <0.3.0-0 \|\| >=0.2.1-rc.1 <0.3.0-0 \|\| >=0.2.2-rc.1 <0.3.0-0 \|\| >=0.3.0-rc.1 <0.4.0-0 \|\| >=0.4.0-rc.1 <0.5.0-0` (identical to `engines.dsh`) |
 | `@earendil-works/pi-ai` | `>=0.85.0 <0.88.0 \|\| >=1.0.0 <2.0.0` |
 | Node.js | `^22.19.0 \|\| >=24.0.0` |
 
 > **`engines.dsh` is the gate** (since 1.1.0). Starting with host `v0.2.1-alpha.3`, if a manifest declares `engines.dsh`, compatibility is decided by that range **alone** — the `@deepseek-ai/dsh-*` peer ranges neither widen nor narrow it (installed asar: `upgrade-guide/v0.2.1-alpha.3/plugin-engines-dsh`).
 > **1.2.0 moves the floor from `0.2.2-rc.2` to `0.2.0-rc.1` and makes this range identical to the peer one**, for three reasons. (1) The 1.1.0 rationale — "hosts execute `auth` from 0.2.2-rc.2" — was **wrong**: reading the published artifacts, `authPolicy` + `webserver/authorize` first appear in **0.2.3-alpha.1**, and across the whole 0.2.x line `register(route)` is only `table.set(path, route)`, ignoring `auth`. (2) The gate now lives in the plugin (every request asks `ctx.connection.admit(req)` first, an API present since 0.1.7-rc.1 with a stable shape), so the floor is set by how far we actually tested rather than by which host has a gate. (3) The identical shape is required: `dsh plugin add` re-checks with standard semver, where `>=0.2.0-rc.1` only opens the `0.2.0` tuple, so a two-branch range would reject `0.2.2-rc.5` — our real-machine baseline.
-> **0.1.x is no longer declared compatible** — not because it cannot install, but because we have no 0.1.x host to verify against. The ceiling still has to be written here: the peer `<0.4.0-0` no longer backs it up.
+> **0.1.x is no longer declared compatible** — not because it cannot install, but because we have no 0.1.x host to verify against. The ceiling still has to be written here: the peer `<0.5.0-0` (since 1.2.2) no longer backs it up. **1.2.2 adds the sixth branch `>=0.4.0-rc.1 <0.5.0-0`** for DSH 0.4.0-rc.1, matching workbuddy's `<0.5.0-0` ceiling.
 >
 > Enforced by `tests/dsh-line.spec.ts`. DSH only ships prereleases, and node-semver admits a prerelease **only** when some comparator in the range names that exact `major.minor.patch` tuple *and* carries a prerelease tag — so every new line needs its own branch. Writing `>=0.1.7-rc.1 <0.3.0-0` silently excludes the whole `0.2.0-rc.*` line; likewise `>=0.2.0-rc.1` does **not** cover `0.2.1-rc.1` (which Desktop 0.2.1-rc.1 ships). The upper bound must keep `-0` (`<0.3.0` blocks nothing). **The same tuple rule applies to `engines.dsh`**, which is why it must carry the same per-tuple branches — since 1.2.0 the two ranges are **one and the same string** (asserted equal in `tests/dsh-line.spec.ts`); a two-branch `engines.dsh` would make `dsh plugin add`'s standard-semver re-check reject `0.2.2-rc.5`, our real-machine baseline.
 >
@@ -469,7 +469,25 @@ The host moved to `0.2.2-rc.5` (across rc.4 and rc.5). **No runtime code changed
 
 > Per-package diffs (329 packages pinned to rc.5, ~20 with real changes, none on a plugin surface) and the itemized exclusions are in [`docs/DSH-0.2.2-RC5-FOLLOWUP.md`](docs/DSH-0.2.2-RC5-FOLLOWUP.md).
 
-### Current host: 0.3.0-rc.1 (measured 2026-12-13)
+### Current host: 0.4.0-rc.1 (measured 2026-12-28)
+
+The host moved to `0.4.0-rc.1` (**384** `@deepseek-ai/dsh*` packages inside `app.asar`, all at that
+version), with cordis **4.3.0**, schemastery **3.21.0** and pi-ai **1.11.0**. Across the 6 guide
+directories and 57 items from `v0.3.0-rc.2` through `v0.4.0-alpha.3`, the one item that reaches this
+plugin is `cordis-associate-colon`:
+
+| Check | Result |
+| --- | --- |
+| `engines.dsh` ceiling | 🔴 `<0.4.0-0` rejected 0.4.0-rc.1 outright (card showed the plugin as incompatible with the current DSH). Added the sixth branch `>=0.4.0-rc.1 <0.5.0-0` (same string for `engines.dsh` and all `dsh-*` peer/dev). We keep per-tuple branches instead of a single `<0.5.0-0` branch so standard node-semver (npm/pnpm) and the host's `includePrerelease` reading both pass |
+| `cordis-associate-colon` | 🟡 Associated sub-service keys now use `:`: `connection.authentication` → `connection:authentication` (`HostConnectionService` constructor literally reads `ctx['connection:authentication']`). 4.3.0 ships P19 normalizing `.` keys to `:`, so 1.2.1's dot-key code would not 503 on 0.4.0 (it was only blocked by the version gate), but P19 is transitional. 1.2.2 probes in three branches: `connection:authentication` first, then `connection.authentication`, then plain `connection` |
+| `classifyPiAiError` (pi-ai 1.11.0) | 🟡 Adds `schema_enforcement_failed` (when `status === undefined`) → `SERVER`. Fixture re-extracted; the 7-kind mapping is unchanged and the golden check against the installed asar passes |
+| `parseChunkUsage` (pi-ai 1.11.0) | 🟢 Function body is byte-identical to 1.9.0; only fixture source metadata updated |
+| Other guide items | Both `tsc` trees pass with 0 errors; `std:timer`, `cordis-event-options`, `llm-type-map-declarations`, `transcript-width-variables` and the rest are confirmed untouched (grep + typecheck; per-group exclusion evidence linked below) |
+
+> Evidence, per-package artifact line numbers and P19 boundaries:
+> [`docs/DSH-0.4.0-RC1-FOLLOWUP.md`](docs/DSH-0.4.0-RC1-FOLLOWUP.md).
+
+### Previous host: 0.3.0-rc.1 (measured 2026-12-13)
 
 The host moved to `0.3.0-rc.1` (all 382 `@deepseek-ai/dsh*` packages inside `app.asar`).
 **This round is a line change, not a bump**: cordis 4.1.0 → **4.2.0**, schemastery
@@ -500,7 +518,7 @@ Four breaks:
 
 - The PAT is stored only in the local plugin configuration (or an environment variable) and **never enters any network request**; external calls always use cosy session tokens (jobToken) plus machine-fingerprint headers.
 - The local shim is a random-port loopback service with an in-process secret, verifying Host / Origin / Content-Type, with a 64 MB request-body cap.
-- The plugin's 10 `/plugins/dsh-connect-qoder-continued/…` routes ask the host's admission gate — `ctx.connection.admit(req)` — on **every request, before any handler runs** (a source fence over Host / Origin / `Sec-Fetch-Site`, plus the credential); a refusal is answered with the host's own 401 / 403. When there is no verdict at all (no `connection` service, or it throws) the answer is **503, never a pass**. Registration goes through `ctx.inject(['webServer', 'connection'])`, so a host that cannot answer the question gets no routes mounted in the first place. **From 0.2.3-alpha.1 on, `connection.authentication` is additionally injected conditionally** (issue #5, 1.2.1): cordis's service proxy reroutes `this.authentication` inside `admit()` to a `'connection.authentication'` read on the **calling fiber's ctx**, and without that declaration cordis throws — which `catch` then swallows into a 503. Hosts 0.2.0-rc.1 ~ 0.2.2-rc.5 have no such sub-service, so we probe with `ctx.reflect.get('connection.authentication', true)` before choosing how to inject; both lines work. The routes still declare `auth: 'required'` explicitly: hosts only execute it from **0.2.3-alpha.1**, i.e. it is the second gate on the hosts this version can actually be installed onto (0.3.0-rc.1+). **The verdict always comes from the host; the plugin runs no second identity system**, it simply no longer assumes the host enforces `auth`.
+- The plugin's 10 `/plugins/dsh-connect-qoder-continued/…` routes ask the host's admission gate — `ctx.connection.admit(req)` — on **every request, before any handler runs** (a source fence over Host / Origin / `Sec-Fetch-Site`, plus the credential); a refusal is answered with the host's own 401 / 403. When there is no verdict at all (no `connection` service, or it throws) the answer is **503, never a pass**. Registration goes through `ctx.inject(['webServer', 'connection'])`, so a host that cannot answer the question gets no routes mounted in the first place. **From 0.2.3-alpha.1 on, the authentication sub-service is additionally injected conditionally** (issue #5, 1.2.1; 1.2.2 adapts the 0.4.0 key name): cordis's service proxy reroutes `this.authentication` inside `admit()` to an associated sub-service read on the **calling fiber's ctx**, and without that declaration cordis throws — which `catch` then swallows into a 503. The key is `connection:authentication` from 0.4.0 and `connection.authentication` on 0.2.3-alpha.1 ~ 0.3.x, while hosts 0.2.0-rc.1 ~ 0.2.2-rc.5 have no such sub-service; we probe `ctx.reflect.get('connection:authentication', true)` then `ctx.reflect.get('connection.authentication', true)` before choosing how to inject, so every line works without relying on 4.3.0's P19 compatibility layer. The routes still declare `auth: 'required'` explicitly: hosts only execute it from **0.2.3-alpha.1**, i.e. the second gate on those lines. **The verdict always comes from the host; the plugin runs no second identity system**, it simply no longer assumes the host enforces `auth`.
 - The plugin only reads PATs you explicitly provide; it **never reads or modifies** Qoder desktop sign-in/credential files.
 - Diagnostic output (`doctor` / `status` and card probes) is redacted and never prints token-like strings.
 
